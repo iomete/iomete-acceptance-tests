@@ -29,9 +29,9 @@ Feature: Model Gateway provider list, the catalog of providers the gateway suppo
     When method get
     Then status 200
     And match response.items == '#[_ > 0]'
-    And match each response.items == { provider: '#string', auth_types: '#[_ > 0] #string', dialects: '#[_ > 0] #string' }
+    And match each response.items == { provider: '#string', authTypes: '#[_ > 0] #string', dialects: '#[_ > 0] #string' }
 
     * def gcp = response.items.filter(p => p.provider == 'gcp')
     And match gcp == '#[1]'
     And match gcp[0].dialects contains only [ 'anthropic', 'openai' ]
-    And match gcp[0].auth_types contains 'gcp_service_account'
+    And match gcp[0].authTypes contains 'gcp_service_account'

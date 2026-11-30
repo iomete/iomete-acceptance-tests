@@ -14,22 +14,37 @@ Feature: Delete the domain this run created, and say what stays behind.
 
     * if (!domainOwnedByRun && !platformAtLeast('4.0.2')) kept.push('domain ' + domain + ': this platform cannot delete domains before 4.0.2')
     * if (!domainOwnedByRun && platformAtLeast('4.0.2')) kept.push('domain ' + domain + ': set by IOMETE_DOMAIN, so the suite does not own it')
-    * if (!domainOwnedByRun) karate.forEach(kept, warn)
-    * if (!domainOwnedByRun) karate.abort()
+    # nothing can be deleted before 4.0.2; from there the extra domains below are swept even where the run does not own its domain
+    * if (!platformAtLeast('4.0.2')) karate.forEach(kept, warn)
+    * if (!platformAtLeast('4.0.2')) karate.abort()
 
     * def removed = []
     * def failed = []
     * def deleteDomain = function(id){ var r = karate.call('classpath:iomete/helpers/domain/delete-domain.feature', { domain: id }); r.removed.forEach(x => removed.push(x)); r.failed.forEach(x => failed.push(x)) }
-    * deleteDomain(domain)
+    * if (domainOwnedByRun) deleteDomain(domain)
 
-    # the extra domains a scenario makes (karate-rv-<run id>-*, karate-ns-<run id>-*), which a cancelled run never deleted
+    # the extra domains a scenario makes (karate-rv-<run id>-*, karate-ns-<run id>-*, karate-mcpp-<run id>-*, karate-am-<run id>-*), which a cancelled run never deleted
     Given url baseUrl
     And path 'api/v1/admin/domains'
     When method get
     Then status 200
     * def listed = response
-    * def extra = listed.filter(d => d.id.startsWith('karate-rv-' + runId + '-') || d.id.startsWith('karate-ns-' + runId + '-'))
-    * karate.forEach(extra, d => deleteDomain(d.id))
+    * def extra = listed.filter(d => d.id.startsWith('karate-rv-' + runId + '-') || d.id.startsWith('karate-ns-' + runId + '-') || d.id.startsWith('karate-mcpp-' + runId + '-') || d.id.startsWith('karate-am-' + runId + '-'))
+    * def adminHeaders = { 'X-API-Token': '#(token)', Authorization: '#("Bearer " + token)' }
+    * def removeAt = function(label, path) { var r = karate.http(baseUrl + '/' + path).headers(adminHeaders).delete(); if (r.status < 300) removed.push(label); else if (r.status != 404) failed.push(label + ': ' + r.status) }
+    # the secrets admin-managed-domain-admin-access saves as its two admins outlive a domain, so
+    # they go first, while the domain still answers
+    * def amSecrets = function(d) { if (d.id.startsWith('karate-am-')) ['karate-super-admin', 'karate-domain-manager'].forEach(k => removeAt('secret ' + k + ' of ' + d.id, 'api/v2/domains/' + d.id + '/secrets/' + k)) }
+    * karate.forEach(extra, d => { amSecrets(d); deleteDomain(d.id) })
+    # the users, group and catalog admin-managed-domain-admin-access makes next to its domain
+    * karate.forEach(['member', 'plain'], w => removeAt('user karate-am-' + w + '-' + runId, 'api/v1/admin/identity/users/karate-am-' + w + '-' + runId))
+    * removeAt('group karate-am-group-' + runId, 'api/v1/admin/identity/groups/karate-am-group-' + runId)
+    # and its catalog, which every admin sees until it is gone
+    * def catalogs = karate.http(baseUrl + '/api/v1/admin/spark/settings/catalogs').headers(adminHeaders).get()
+    * def amCatalogs = catalogs.status == 200 ? catalogs.body.items.filter(c => c.name.startsWith('karate_am_' + runId + '_')) : []
+    * if (catalogs.status != 200) failed.push('catalogs: listing answered ' + catalogs.status)
+    * karate.forEach(amCatalogs, c => removeAt('catalog ' + c.name, 'api/v1/admin/spark/settings/catalogs/' + c.name))
+    * url baseUrl
 
     # the private domains a scenario makes (karate-priv-<run id>-*): no admin can list or delete
     # their catalogs, so these go through their owner

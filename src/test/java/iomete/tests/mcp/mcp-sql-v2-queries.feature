@@ -30,7 +30,7 @@ Feature: MCP server - reading and cancelling queries that live on iom-sql v2
 
     * def status = statusReply(queryId)
     * match status.backend == 'sql-v2'
-    * match status.query_status contains { query_id: '#(queryId)', status: 'COMPLETED', statement: 'SELECT 1', compute_cluster_name: '#(sqlCompute.computeName)' }
+    * match status.query_status contains { query_id: '#(queryId)', status: 'COMPLETED', statement: '#notpresent', compute_cluster_name: '#(sqlCompute.computeName)' }
 
     # a finished query asks for no hash and is not an error
     * def cancel = callTool('cancel_query', { domain: domain, query_id: queryId }).structuredContent

@@ -6,23 +6,24 @@ Feature: SQL — query cancel (V2 API)
     * def sqlCompute = karate.callSingle('classpath:iomete/tests/sql/setup/sql-compute.feature', { domain: domain })
     * def computeName = sqlCompute.computeName
     * def queriesPath = '/api/v2/domains/' + domain + '/sql/queries'
-    * def longQuery = "SELECT java_method('java.lang.Thread','sleep',cast(20000 as long))"
+    * def longQuery = "SELECT java_method('java.lang.Thread','sleep',cast(40000 as long))"
 
   # --- Cancel active query ---
 
-  Scenario: cancel query while SUBMITTED/RUNNING — returns CANCELLED
+  Scenario: cancel a RUNNING query — returns CANCELLED
     Given path queriesPath
     And request { statement: '#(longQuery)', clusterName: '#(computeName)' }
     When method post
     Then status 200
     * def queryId = response.queryId
 
-    # wait until past PENDING
-    * configure retry = { count: 15, interval: 1000 }
+    # wait for RUNNING: a cancel while SUBMITTED is refused; 90 s covers queueing behind an earlier sleep
+    * configure retry = { count: 30, interval: 3000 }
     Given path queriesPath, queryId
-    And retry until response.status != 'PENDING'
+    And retry until response.status != 'PENDING' && response.status != 'SUBMITTED'
     When method get
     Then status 200
+    And match response.status == 'RUNNING'
 
     # cancel
     Given path queriesPath, queryId
@@ -45,11 +46,13 @@ Feature: SQL — query cancel (V2 API)
     Then status 200
     * def queryId = response.queryId
 
-    * configure retry = { count: 15, interval: 1000 }
+    # wait for RUNNING: a cancel while SUBMITTED is refused; 90 s covers queueing behind an earlier sleep
+    * configure retry = { count: 30, interval: 3000 }
     Given path queriesPath, queryId
-    And retry until response.status != 'PENDING'
+    And retry until response.status != 'PENDING' && response.status != 'SUBMITTED'
     When method get
     Then status 200
+    And match response.status == 'RUNNING'
 
     Given path queriesPath, queryId
     When method delete

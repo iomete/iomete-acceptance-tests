@@ -9,7 +9,7 @@ Feature: Model Gateway connection test, probing a connection its body describes 
   probe goes out through the real forwarder.
 
   A successful probe needs a real provider key, so the suite probes with a fake one and checks
-  that the provider's own verdict comes back: `success: false`, a `latency_ms`, and an
+  that the provider's own verdict comes back: `success: false`, a `latencyMs`, and an
   `error.status` and `error.message`. A refused key is the provider's 401 or 403, not the data
   plane's 502 rewrite. Whether the data plane can reach the provider at all depends on the
   install (an air-gapped one cannot), so every result is held to 401/403 except a busy provider
@@ -21,13 +21,14 @@ Feature: Model Gateway connection test, probing a connection its body describes 
   `IOMETE_ALLOW_PLATFORM_CHANGES` allows that. Shape and grammar refusals, and the admin gate,
   stay in iom-ai-services' tests.
 
-  The whole feature skips on platforms older than 4.0.2, which predate the Model Gateway (builds
-  from main count as newer), and where the AI services are not enabled: `ai-services/version`
-  answers 404 then. Where they are enabled, the gateway route has to work, so a 404 on it fails.
+  The whole feature skips on platforms older than 4.1.0, where the admin API still uses snake_case
+  field names (builds from main count as newer), and where the AI services are not enabled:
+  `ai-services/version` answers 404 then. Where they are enabled, the gateway route has to work,
+  so a 404 on it fails.
 
   Background:
-    * if (!platformAtLeast('4.0.2')) karate.log('platform ' + platformVersion + ' predates the Model Gateway, skipping')
-    * if (!platformAtLeast('4.0.2')) karate.abort()
+    * if (!platformAtLeast('4.1.0')) karate.log('platform ' + platformVersion + ' has the snake_case Model Gateway admin API, skipping')
+    * if (!platformAtLeast('4.1.0')) karate.abort()
     # leaves provider models behind, since there is no delete, so it runs only where the install allows that
     * if (!platformChangesAllowed()) karate.abort()
 
@@ -96,7 +97,7 @@ Feature: Model Gateway connection test, probing a connection its body describes 
     And request
       """
       {
-        provider: 'openai', auth_type: 'static_bearer', secret_ref: '#(keyName)',
+        provider: 'openai', authType: 'static_bearer', secretRef: '#(keyName)',
         models: [
           { model: '#(modelA)' },
           { model: '#(modelB)' }
@@ -108,7 +109,7 @@ Feature: Model Gateway connection test, probing a connection its body describes 
     And match response.results == '#[2]'
     And match response.results[*].model == [ '#(modelA)', '#(modelB)' ]
     # the key is fake, so no probe can succeed, and each failure carries the provider's own verdict
-    And match each response.results == { model: '#string', success: false, latency_ms: '#number', error: { status: '#number', message: '#string' } }
+    And match each response.results == { model: '#string', success: false, latencyMs: '#number', error: { status: '#number', message: '#string' } }
 
     * karate.log('connection test results:', response.results)
     # a refused key is the provider's own 401 or 403. The data plane's rewrite of it is a 502 whose
@@ -123,8 +124,8 @@ Feature: Model Gateway connection test, probing a connection its body describes 
     # the body has no name and the test saves nothing: no connection and no endpoint is left
     # pointing at the key. Looked up by the run's own key, since other runs add and remove their
     # own connections on this target while this one runs
-    # secret_ref is a plain name in some listings and a resolved object with a `key` in others
-    * def usesKey = function(x) { var r = x.secret_ref; return (r && typeof r == 'object') ? r.key == keyName : r == keyName }
+    # secretRef is a plain name in some listings and a resolved object with a `key` in others
+    * def usesKey = function(x) { var r = x.secretRef; return (r && typeof r == 'object') ? r.key == keyName : r == keyName }
     Given path connectionsPath
     When method get
     Then status 200

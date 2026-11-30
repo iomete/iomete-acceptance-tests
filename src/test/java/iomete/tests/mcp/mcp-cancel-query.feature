@@ -5,6 +5,7 @@ Feature: MCP server - cancel_query against a live iom-sql
   a query that already finished is reported as such, with no cancel sent and no hash asked for.
   The server's own tests answer the cancel with fakes, so this pins what iom-sql really replies,
   on the version run_query submitted to, through the gateway, as the suite's admin.
+  A cancelled query must also show as CANCELLED in Query Monitoring, which is what the console reads.
 
   Background:
     * url baseUrl
@@ -35,8 +36,13 @@ Feature: MCP server - cancel_query against a live iom-sql
     * def cancelLeftover = function(queryId, backend){ if (!queryId) return; if (backend == 'sql-v2') { karate.call('classpath:iomete/helpers/query/cancel-query-v2.feature', { domain: domain, queryId: queryId }); return } if (!active.includes(statusOf(queryId))) return; var d = callTool('cancel_query', { domain: domain, query_id: queryId }, true).structuredContent; var h = d && d.details && d.details.confirmed_cancellation_hash; var reply = h ? confirmedCancel(queryId, h, 15) : d; if (reply && reply.cancelled === true) return; if (active.includes(statusOf(queryId))) karate.log('cleanup could not cancel query', queryId, '- it may still be running:', JSON.stringify(reply)) }
 
   Scenario: a running query is cancelled once the user confirms the hash
-    # a shuffle over far more rows than the compute gets through before the cancel
-    * def run = callTool('run_query', { domain: domain, compute_cluster: sqlCompute.computeName, sql: 'SELECT id % 1000 AS k, count(*) AS n FROM range(0, 50000000000) GROUP BY k' }, true)
+    Run a slow query, deny the cancel without the hash, cancel with it, and read the status from
+    MCP and from Query Monitoring. On v1 the monitoring row is found by a marker in the SQL text.
+    # a shuffle over far more rows than the compute gets through before the cancel; the marker column puts a
+    # per-attempt value in the SQL text, which is how v1's Query Monitoring finds the query
+    * def marker = 'karate-cancel-' + runId + '-' + java.util.UUID.randomUUID().toString().substring(0, 8)
+    * def slowSql = 'SELECT id % 1000 AS k, count(*) AS n, \'' + marker + '\' AS m FROM range(0, 50000000000) GROUP BY k'
+    * def run = callTool('run_query', { domain: domain, compute_cluster: sqlCompute.computeName, sql: slowSql }, true)
     # registered before any assertion: an error.execution still names a submitted query
     * def queryId = run.result.isError ? (run.structuredContent.details || {}).query_id : run.structuredContent.value.query_id
     # the version the reply names, and the flag's where the reply names none
@@ -68,6 +74,12 @@ Feature: MCP server - cancel_query against a live iom-sql
 
     # the final status comes from get_query_status
     * match waitWhile(domain, query.query_id) == 'CANCELLED'
+
+    # Query Monitoring, where the console looks: v2 by the same id, v1 by the marker. MCP names no backend
+    # before 4.1.0, which is v1
+    * def monitoringV2 = query.backend == 'sql-v2'
+    * if (monitoringV2) karate.call('classpath:iomete/helpers/mcp/monitoring-shows-cancelled-v2.feature', { domain: domain, queryId: query.query_id })
+    * if (!monitoringV2) karate.call('classpath:iomete/helpers/mcp/monitoring-shows-cancelled-v1.feature', { domain: domain, computeName: sqlCompute.computeName, marker: marker })
 
   Scenario: a finished query is reported as already finished, without a hash
     * def query = runQuery('SELECT 1')

@@ -4,7 +4,9 @@ Feature: Delete the fixtures this run owns, the suite's data teardown.
   via callSingle and shared across features, so no single scenario knows when it is safe to
   drop them. Everything else a scenario creates, it deletes itself; that is the convention and
   this is not a substitute for it. A scenario that fails before its own cleanup still leaks
-  until the run's domain is deleted, or for good, so prefer an afterScenario.
+  until the run's domain is deleted, or for good, so prefer an afterScenario. The two exceptions
+  are platform-wide objects a cancelled run's afterScenario never removed, matched by the run id:
+  the OIDC integration and the Model Gateway connections and provider keys.
 
   Databases need a compute to drop. CI no longer stops the computes, so one is normally still
   up; when there is none this skips them rather than paying a cold start on every run.
@@ -24,6 +26,12 @@ Feature: Delete the fixtures this run owns, the suite's data teardown.
     When method delete
     Then assert responseStatus == 404 || (responseStatus >= 200 && responseStatus < 300)
     * if (responseStatus != 404) removed.push(fixtures.securityUser)
+
+    # --- one user per admin role (helpers/user/admin-personas.feature) ------------------------
+    * def tokenHeaders = { 'X-API-Token': '#(token)', Authorization: '#("Bearer " + token)' }
+    * def deletePersona = function(username) { var r = karate.http(baseUrl + '/api/v1/admin/identity/users/' + username).headers(tokenHeaders).delete(); if (r.status < 300) removed.push(username); else if (r.status != 404) failed.push(username + ': ' + r.status) }
+    * karate.forEach(Object.keys(fixtures.adminPersonas).map(k => fixtures.adminPersonas[k]), deletePersona)
+    * url baseUrl
 
     # --- the maintenance catalog ---------------------------------------------------------
     Given url baseUrl
@@ -60,6 +68,21 @@ Feature: Delete the fixtures this run owns, the suite's data teardown.
       }
       """
     * deleteOidc()
+
+    # --- Model Gateway connections and provider keys, if a cancelled run left them ---------------
+    # each gateway feature deletes its own; this only catches the afterScenario a cancel skipped.
+    # Only names carrying this run's id, connections before keys. Reported rather than failed on
+    * def deleteGatewayObjects =
+      """
+      function() {
+        try {
+          var r = karate.call('classpath:iomete/helpers/ai/delete-run-gateway-objects.feature');
+          for (var i = 0; i < r.removed.length; i++) removed.push(r.removed[i]);
+          for (var j = 0; j < r.failed.length; j++) failed.push(r.failed[j]);
+        } catch (e) { failed.push('Model Gateway objects: ' + e); }
+      }
+      """
+    * deleteGatewayObjects()
 
     # --- the databases, if this run's compute is up ---------------------------------------
     # named exactly rather than taking the first ACTIVE one: that would also match a compute

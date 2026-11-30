@@ -14,6 +14,7 @@ Feature: Run a V2 query AS a specific user (by access token); optionally retry u
                   predicate: function(r){ return r.status == 'FAILED' }, attempts: 15 })
   Optional: attempts (default 1 = no retry), intervalMs (default 3000). Returns:
     submitStatus   HTTP status of the submit (200 when accepted)
+    submitBody     the submit's response body (the error body when it was refused)
     status         terminal query status (COMPLETED / FAILED / CANCELLED)
     queryResponse  the final GET response (includes error text on FAILED)
     resultData     the /result response (columns, values, dataCount) when COMPLETED; else null
@@ -60,6 +61,7 @@ Feature: Run a V2 query AS a specific user (by access token); optionally retry u
     * def retryArgs = { userToken: '#(userToken)', computeName: '#(computeName)', statement: '#(statement)', predicate: '#(predicate)', attempts: '#(attempts - 1)', intervalMs: '#(intervalMs)' }
     * def next = (!satisfied && attempts > 1) ? karate.call('classpath:iomete/helpers/query/run-query-v2-as.feature', retryArgs) : null
     * def submitStatus = next ? next.submitStatus : submitStatus
+    * def submitBody = next ? next.submitBody : submitBody
     * def status = next ? next.status : status
     * def queryResponse = next ? next.queryResponse : queryResponse
     * def resultData = next ? next.resultData : resultData

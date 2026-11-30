@@ -2,12 +2,13 @@
 Feature: Call the platform's MCP server once and decode its reply (plumbing).
   The server speaks JSON-RPC 2.0 over Streamable HTTP, statelessly: one POST per call, no
   initialize first. It always answers as Server-Sent Events, and the reply is the event whose
-  message carries this request's id. Runs as the suite's admin token, like any other request.
+  message carries this request's id. Runs as the suite's admin token unless userToken is given, like any other request.
   The official Java MCP client could speak the protocol instead, the way helpers/connection/ runs
   JDBC, but it adds a dependency, picks the protocol version itself, and its calls stay out of
   Karate's request log, which the report and the Backstage API coverage view read. Call it with:
     karate.call('classpath:iomete/helpers/mcp/call-tool.feature', { name: 'whoami', args: {} })
     karate.call('classpath:iomete/helpers/mcp/call-tool.feature', { method: 'tools/list' })
+  Optional userToken makes the call as that user instead of the admin.
   Fails the caller on a JSON-RPC error or a tool error (result.isError), unless allowToolError is true.
   Returns:
     result             the JSON-RPC result
@@ -17,6 +18,7 @@ Feature: Call the platform's MCP server once and decode its reply (plumbing).
     * def rpcMethod = karate.get('method', 'tools/call')
     * def params = rpcMethod == 'tools/call' ? { name: name, arguments: karate.get('args', {}) } : null
     * def requestId = 1
+    * if (karate.get('userToken')) karate.configure('headers', { 'X-API-Token': userToken, Authorization: 'Bearer ' + userToken })
 
     Given url mcpBaseUrl
     And path 'mcp'

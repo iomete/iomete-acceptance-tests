@@ -2,7 +2,7 @@
 Feature: Private domain catalog reads, a member reads the domain's catalogs and browses its storage
 
   In a private domain the domain's catalogs and its storage browser answer its members, and a
-  platform admin is refused unless they own the domain themselves. One journey on a fresh
+  platform admin is refused unless the owners made them a member. One journey on a fresh
   private domain, with a catalog its owner created and a plain member who reads it.
 
   Private domains arrived in 4.0.3 and can only be created with the `privateDomains` rollout
@@ -22,16 +22,17 @@ Feature: Private domain catalog reads, a member reads the domain's catalogs and 
     # a target that does not know the flag (a build from before it) skips too
     * def privateDomainsFlag = karate.callSingle('classpath:iomete/helpers/settings/enable-private-domains.feature')
     * def privateDomainsOn = privateDomainsFlag.enabled
-    * if (!privateDomainsOn && privateDomainsFlag.flagKnown && java.lang.System.getenv('IOMETE_PRIVATE_DOMAINS_SET_FLAG') == 'true') karate.fail('IOMETE_PRIVATE_DOMAINS_SET_FLAG is true, but the privateDomains rollout flag could not be turned on')
+    * if (!privateDomainsOn && privateDomainsFlag.flagKnown && java.lang.System.getenv('IOMETE_PRIVATE_DOMAINS_SET_FLAG') == 'true') karate.fail('IOMETE_PRIVATE_DOMAINS_SET_FLAG is true, but private domains are still off: turn on features.privateDomains.enabled in the install values (the rollout flag on older builds)')
     * def flagOffReason = privateDomainsFlag.flagKnown ? 'the privateDomains rollout flag is off, and IOMETE_PRIVATE_DOMAINS_SET_FLAG is not true, so it is not turned on' : 'this target does not know the privateDomains rollout flag, or it is off and IOMETE_PRIVATE_DOMAINS_SET_FLAG is not true'
     * if (!privateDomainsOn) karate.log(flagOffReason, '- skipping')
     * if (!privateDomainsOn) karate.abort()
 
-  Scenario: a member of a private domain reads its catalog and browses storage, a platform admin cannot
+  Scenario: a member of a private domain reads its catalog and browses storage, a platform admin outside it cannot
     The owner's catalog carries placeholder keys, since creating one never contacts storage, so the
     storage browser walks the built-in spark_catalog, which every domain may read. A platform
-    admin is refused on every call twice: outside the domain, and again as a member, since only an
-    owner gets past the private-domain check.
+    admin is refused on every call outside the domain, and reads like any member once the owner
+    adds them. Before 4.0.3-rc4 an admin got past the private-domain check only as an owner, so
+    there the member admin is still refused.
 
     # storage differs per environment, so the location is derived from the built-in catalog
     Given path 'api/v1/admin/spark/settings/catalogs'
@@ -150,14 +151,19 @@ Feature: Private domain catalog reads, a member reads the domain's catalogs and 
     # karate.http leaves its URL on the scenario's request, so the calls above need it reset
     * url baseUrl
 
-    # and so is one the owner made a member: only an owner passes the private-domain check. The admin's
-    # domain list is cached for a few seconds, so wait until the private-domain check is what answers
+    # one the owner made a member reads like any member; before 4.0.3-rc4 only an owner passed the
+    # private-domain check. The admin's domain list is cached for a few seconds, so wait until the
+    # admin's membership, or on an older platform the private-domain check, is what answers
+    * def memberAdminReads = platformAtLeast('4.0.3-rc4')
     * configure headers = ownerHeaders
     Given path 'api/v1/domains', privateDomain, 'members'
     And request [ { type: 'USER', value: '#(adminUser)' } ]
     When method post
     Then status 204
-    * def privateAnswer = function(c) { return statusOf(c.path, adminHeaders, c.params) }
-    * def waitPrivateAnswer = function(c) { for (var i = 0; i < 15; i++) { var r = privateAnswer(c); if (r.status != 403 || r.body.indexOf('private') >= 0) return r; java.lang.Thread.sleep(2000) } return privateAnswer(c) }
-    * def refusedMemberAdmin = karate.map(calls, c => { var r = waitPrivateAnswer(c); return { path: c.path, status: r.status, isPrivate: r.body.indexOf('private') >= 0 } })
-    * match each refusedMemberAdmin contains { status: 403, isPrivate: true }
+    * def adminAnswer = function(c) { return statusOf(c.path, adminHeaders, c.params) }
+    # the private-domain refusal is final on any version, so a regression fails at once
+    * def settled = function(r) { return r.status != 403 || r.body.indexOf('private') >= 0 }
+    * def waitAdminAnswer = function(c) { for (var i = 0; i < 15; i++) { var r = adminAnswer(c); if (settled(r)) return r; java.lang.Thread.sleep(2000) } return adminAnswer(c) }
+    * def memberAdmin = karate.map(calls, c => { var r = waitAdminAnswer(c); return { path: c.path, status: r.status, isPrivate: r.body.indexOf('private') >= 0 } })
+    * def expectedMemberAdmin = memberAdminReads ? { status: 200 } : { status: 403, isPrivate: true }
+    * match each memberAdmin contains expectedMemberAdmin

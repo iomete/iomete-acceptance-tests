@@ -3,20 +3,23 @@ Feature: Private domain data security policies, the domain's owners manage them
 
   A private domain keeps its own data security policies, managed through the domain API by its
   owners, on catalogs the domain owns. Each scenario runs as the owner of a fresh private domain
-  with a catalog of its own: one for access policies, one for mask and row filter policies.
+  with a catalog of its own: one for access policies, one for mask and row filter policies, and
+  one for the access check, which names the domain policy that decides the owner's own access.
 
   The domain policy API ships in 4.0.3, and private domains can only be created with the
-  `privateDomains` rollout flag on, so both scenarios skip on older platforms and where it is off.
+  `privateDomains` rollout flag on, so every scenario skips on older platforms and where it is off.
 
-  Not tested here: the refusals (a catalog the domain does not own, another domain's policy,
-  an admin-managed domain). They stay in iom-identity's tests.
+  Not tested here: the refusals of a catalog the domain does not own and of another domain's
+  policy, which stay in iom-identity's tests. tests/identity/admin-managed-domain-endpoints.feature
+  covers the 404 of an admin-managed domain.
 
   Background:
     * url baseUrl
     * if (!platformAtLeast('4.0.3')) { karate.log('domain data security policies need 4.0.3: skipping'); karate.abort() }
     * def adminHeaders = { 'X-API-Token': '#(token)', Authorization: '#("Bearer " + token)' }
-    * def rollout = call read('classpath:iomete/helpers/settings/rollout-flags.feature')
-    * if (rollout.flags.privateDomains != true) { karate.log('the privateDomains rollout flag is off, private domains cannot be created: skipping'); karate.abort() }
+    * def privateDomainsFlag = karate.callSingle('classpath:iomete/helpers/settings/enable-private-domains.feature')
+    * if (!privateDomainsFlag.enabled && privateDomainsFlag.flagKnown && java.lang.System.getenv('IOMETE_PRIVATE_DOMAINS_SET_FLAG') == 'true') karate.fail('IOMETE_PRIVATE_DOMAINS_SET_FLAG is true, but private domains are still off: turn on features.privateDomains.enabled in the install values (the rollout flag on older builds)')
+    * if (!privateDomainsFlag.enabled) { karate.log('private domains cannot be created on this target: skipping'); karate.abort() }
 
     # storage differs per environment, so the location is derived from the built-in catalog
     Given path 'api/v1/admin/spark/settings/catalogs'
@@ -27,8 +30,8 @@ Feature: Private domain data security policies, the domain's owners manage them
 
     # per attempt: a deleted domain keeps its id reserved, and a retry runs under the same run id
     * def suffix = java.lang.Long.toString(java.lang.System.currentTimeMillis(), 36)
-    * def privateDomain = 'karate-dsp-' + runId + '-' + suffix
-    * def ownerUser = 'karate-dsp-owner-' + runId + '-' + suffix
+    * def privateDomain = 'karate-priv-' + runId + '-' + suffix
+    * def ownerUser = 'karate-priv-owner-' + runId
     * def catalogName = 'karate_dsp_' + runId + '_' + suffix
     * def policyName = 'karate-dsp-' + runId + '-' + suffix
     * def settingsPath = 'api/v1/domains/' + privateDomain + '/spark/settings'
@@ -190,3 +193,40 @@ Feature: Private domain data security policies, the domain's owners manage them
     Given path policiesPath, 'row-filter-policies', filterId
     When method get
     Then status 404
+
+  Scenario: a private domain's owner checks their own access and sees the domain policy that decides it
+    The check is on a database, so no table has to exist: any allowing policy on it decides use.
+
+    * if (!platformAtLeast('4.0.3-rc2')) { karate.log('the domain access check needs 4.0.3-rc2: skipping'); karate.abort() }
+
+    * def databases = ([ catalogName + '.*' ])
+    * def policy =
+      """
+      {
+        name: '#(policyName)',
+        description: 'managed by iomete/tests/data-security/domain-policies.feature',
+        resources: [ { databases: '#(databases)', tables: ['*'], columns: ['*'] } ],
+        allowPolicyItems: [ { users: ['#(priv.owner)'], groups: [], accesses: ['SELECT'] } ]
+      }
+      """
+    Given path policiesPath, 'access-policies'
+    And request policy
+    When method post
+    Then status 201
+    * def policyId = response.id
+    * created.push(policiesPath + '/access-policies/' + policyId)
+
+    # the catalog joins the domain's zone (404 until then, 503 while loading) and the policy arrives seconds later
+    * def useOf = function(r){ return r.actions ? r.actions.find(a => a.action == 'use') : null }
+    * def decidedByPolicy = function(r){ var u = useOf(r); return u != null && u.policy != null && u.policy.id == policyId }
+    * configure retry = { count: 15, interval: 5000 }
+    Given path policiesPath, 'users', priv.owner, 'access'
+    And params { catalog: '#(catalogName)', database: 'karate_db' }
+    And retry until responseStatus != 404 && responseStatus != 503 && (responseStatus != 200 || decidedByPolicy(response))
+    When method get
+    Then status 200
+    * def use = useOf(response)
+    * match use.allowed == true
+    * match use.policy contains { name: '#(policyName)', type: 'ACCESS' }
+    * match use.principal == { type: 'USER', name: '#(priv.owner)' }
+    * match response.columns == []

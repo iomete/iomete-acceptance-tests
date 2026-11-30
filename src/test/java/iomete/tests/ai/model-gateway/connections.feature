@@ -11,7 +11,7 @@ Feature: Model Gateway connections and provider models, the admin API over the g
   worth seeing on the real platform.
 
   A `gcp` connection can also address one self-deployed Vertex endpoint: its provider config then
-  carries an `endpoint_id` and the endpoint's `dedicated_host`. Registering one never contacts
+  carries an `endpointId` and the endpoint's `dedicatedHost`. Registering one never contacts
   Google. The gateway only parses the stored secret as a service-account key file, so the scenario
   generates a throwaway RSA key into a fake file at run time and needs no GCP credentials. It
   checks the config round trip: stored as sent, and resolved for the model. The endpoint
@@ -45,13 +45,14 @@ Feature: Model Gateway connections and provider models, the admin API over the g
   in the registry like the domain does: no run deletes them, so overlapping runs cannot take them from each other, and the list
   keeps one row per provider and model pair however many runs there are.
 
-  The whole feature skips on platforms older than 4.0.2, which predate the Model Gateway (builds
-  from main count as newer), and where the AI services are not enabled: `ai-services/version`
-  answers 404 then. Where they are enabled, the gateway route has to work, so a 404 on it fails.
+  The whole feature skips on platforms older than 4.1.0, where the admin API still uses snake_case
+  field names (builds from main count as newer), and where the AI services are not enabled:
+  `ai-services/version` answers 404 then. Where they are enabled, the gateway route has to work,
+  so a 404 on it fails.
 
   Background:
-    * if (!platformAtLeast('4.0.2')) karate.log('platform ' + platformVersion + ' predates the Model Gateway, skipping')
-    * if (!platformAtLeast('4.0.2')) karate.abort()
+    * if (!platformAtLeast('4.1.0')) karate.log('platform ' + platformVersion + ' has the snake_case Model Gateway admin API, skipping')
+    * if (!platformAtLeast('4.1.0')) karate.abort()
     # leaves a provider model behind, since there is no delete, so it runs only where the install allows that
     * if (!platformChangesAllowed()) karate.abort()
 
@@ -204,15 +205,15 @@ Feature: Model Gateway connections and provider models, the admin API over the g
 
     # create: 201, with the pinned secret reference and the embedded model
     Given path connectionsPath
-    And request { name: '#(connName)', provider: 'openai', auth_type: 'static_bearer', secret_ref: '#(keyName)', models: [{ name: '#(modelName)', model: '#(providerModel)' }] }
+    And request { name: '#(connName)', provider: 'openai', authType: 'static_bearer', secretRef: '#(keyName)', models: [{ name: '#(modelName)', model: '#(providerModel)' }] }
     When method post
     Then status 201
     And match response.name == connName
     And match response.provider == 'openai'
-    And match response.auth_type == 'static_bearer'
+    And match response.authType == 'static_bearer'
     And match response.enabled == true
-    And match response.secret_ref.key == keyName
-    And match response.secret_ref.source.type == 'KUBERNETES'
+    And match response.secretRef.key == keyName
+    And match response.secretRef.source.type == 'KUBERNETES'
     And match response.models == '#[1]'
     And match response.models[0] contains { connection: '#(connName)', model: '#(providerModel)', enabled: true }
     # the gateway may qualify a model's name with its connection's, so later calls use the name it returned
@@ -225,7 +226,7 @@ Feature: Model Gateway connections and provider models, the admin API over the g
     Then status 200
     * def listed = response.items.filter(c => c.name == connName)
     And match listed == '#[1]'
-    And match listed[0].models_count == 1
+    And match listed[0].modelsCount == 1
     And match listed[0] contains { provider: 'openai', enabled: true }
     And assert !karate.pretty(response).contains(keyValue)
 
@@ -234,7 +235,7 @@ Feature: Model Gateway connections and provider models, the admin API over the g
     When method get
     Then status 200
     And match response.models[*].name contains createdModelName
-    And match response.secret_ref.key == keyName
+    And match response.secretRef.key == keyName
     And assert !karate.pretty(response).contains(keyValue)
 
     # replace: a full object; the body of a GET is a valid PUT body
@@ -292,11 +293,11 @@ Feature: Model Gateway connections and provider models, the admin API over the g
     Then status 200
     And match response.items[*].model contains gcpProviderModel
 
-    * def gcpConfig = { project_id: '#(gcpProject)', location: '#(gcpLocation)', endpoint_id: '#(gcpEndpointId)', dedicated_host: '#(gcpDedicatedHost)' }
+    * def gcpConfig = { projectId: '#(gcpProject)', location: '#(gcpLocation)', endpointId: '#(gcpEndpointId)', dedicatedHost: '#(gcpDedicatedHost)' }
     * def gcpConnection =
       """
       {
-        name: '#(gcpConnName)', provider: 'gcp', auth_type: 'gcp_service_account', secret_ref: '#(gcpKeyName)',
+        name: '#(gcpConnName)', provider: 'gcp', authType: 'gcp_service_account', secretRef: '#(gcpKeyName)',
         config: '#(gcpConfig)',
         models: [{ model: '#(gcpProviderModel)' }]
       }
@@ -307,9 +308,9 @@ Feature: Model Gateway connections and provider models, the admin API over the g
     And request gcpConnection
     When method post
     Then status 201
-    And match response contains { name: '#(gcpConnName)', provider: 'gcp', auth_type: 'gcp_service_account', enabled: true }
+    And match response contains { name: '#(gcpConnName)', provider: 'gcp', authType: 'gcp_service_account', enabled: true }
     And match response.config == gcpConfig
-    And match response.secret_ref.key == gcpKeyName
+    And match response.secretRef.key == gcpKeyName
     And match response.models == '#[1]'
     And match response.models[0] contains { connection: '#(gcpConnName)', model: '#(gcpProviderModel)', enabled: true }
     * def gcpModelName = response.models[0].name
@@ -409,10 +410,10 @@ Feature: Model Gateway connections and provider models, the admin API over the g
     When method post
     Then status 201
 
-    # no endpoint_id: Claude is a publisher model, which a self-deployed endpoint does not serve
-    * def gcpCatalogConfig = { project_id: '#(gcpProject)', location: '#(gcpLocation)' }
+    # no endpointId: Claude is a publisher model, which a self-deployed endpoint does not serve
+    * def gcpCatalogConfig = { projectId: '#(gcpProject)', location: '#(gcpLocation)' }
     Given path connectionsPath
-    And request { name: '#(gcpClaudeConnName)', provider: 'gcp', auth_type: 'gcp_service_account', secret_ref: '#(gcpClaudeKeyName)', config: '#(gcpCatalogConfig)', models: [{ model: '#(gcpProviderModel)' }, { model: '#(gcpClaudeModel)' }] }
+    And request { name: '#(gcpClaudeConnName)', provider: 'gcp', authType: 'gcp_service_account', secretRef: '#(gcpClaudeKeyName)', config: '#(gcpCatalogConfig)', models: [{ model: '#(gcpProviderModel)' }, { model: '#(gcpClaudeModel)' }] }
     When method post
     Then status 201
     And match response contains { name: '#(gcpClaudeConnName)', provider: 'gcp', enabled: true }
@@ -475,7 +476,7 @@ Feature: Model Gateway connections and provider models, the admin API over the g
     * def azureConnection =
       """
       {
-        name: '#(azureConnName)', provider: 'azure', auth_type: 'static_bearer', secret_ref: '#(keyName)',
+        name: '#(azureConnName)', provider: 'azure', authType: 'static_bearer', secretRef: '#(keyName)',
         config: { resource: '#(azureResource)' },
         models: [{ model: '#(azureDeployment)' }]
       }
@@ -492,7 +493,7 @@ Feature: Model Gateway connections and provider models, the admin API over the g
     And match response.error.message contains 'resource must be the subdomain'
 
     # Azure takes a key only: a service-account auth type is refused by the catalog
-    * def badAuth = karate.merge(azureConnection, { auth_type: 'gcp_service_account' })
+    * def badAuth = karate.merge(azureConnection, { authType: 'gcp_service_account' })
     Given path connectionsPath
     And request badAuth
     When method post
@@ -510,9 +511,9 @@ Feature: Model Gateway connections and provider models, the admin API over the g
     And request azureConnection
     When method post
     Then status 201
-    And match response contains { name: '#(azureConnName)', provider: 'azure', auth_type: 'static_bearer', enabled: true }
+    And match response contains { name: '#(azureConnName)', provider: 'azure', authType: 'static_bearer', enabled: true }
     And match response.config == { resource: '#(azureResource)' }
-    And match response.secret_ref.key == keyName
+    And match response.secretRef.key == keyName
     And match response.models == '#[1]'
     And match response.models[0] contains { connection: '#(azureConnName)', model: '#(azureDeployment)', enabled: true }
     * def azureModelName = response.models[0].name
@@ -565,12 +566,12 @@ Feature: Model Gateway connections and provider models, the admin API over the g
 
     # create: Anthropic takes no provider config, so it comes back empty
     Given path connectionsPath
-    And request { name: '#(anthropicConnName)', provider: 'anthropic', auth_type: 'static_bearer', secret_ref: '#(keyName)', config: {}, models: [{ model: '#(anthropicProviderModel)' }] }
+    And request { name: '#(anthropicConnName)', provider: 'anthropic', authType: 'static_bearer', secretRef: '#(keyName)', config: {}, models: [{ model: '#(anthropicProviderModel)' }] }
     When method post
     Then status 201
-    And match response contains { name: '#(anthropicConnName)', provider: 'anthropic', auth_type: 'static_bearer', enabled: true }
+    And match response contains { name: '#(anthropicConnName)', provider: 'anthropic', authType: 'static_bearer', enabled: true }
     And match response.config == {}
-    And match response.secret_ref.key == keyName
+    And match response.secretRef.key == keyName
     And match response.models == '#[1]'
     And match response.models[0] contains { connection: '#(anthropicConnName)', model: '#(anthropicProviderModel)', enabled: true }
     * def anthropicModelName = response.models[0].name
@@ -631,7 +632,7 @@ Feature: Model Gateway connections and provider models, the admin API over the g
 
     # one connection, one resource and key, both deployments
     Given path connectionsPath
-    And request { name: '#(azureClaudeConnName)', provider: 'azure', auth_type: 'static_bearer', secret_ref: '#(keyName)', config: { resource: '#(azureResource)' }, models: [{ model: '#(azureDeployment)' }, { model: '#(azureClaudeDeployment)' }] }
+    And request { name: '#(azureClaudeConnName)', provider: 'azure', authType: 'static_bearer', secretRef: '#(keyName)', config: { resource: '#(azureResource)' }, models: [{ model: '#(azureDeployment)' }, { model: '#(azureClaudeDeployment)' }] }
     When method post
     Then status 201
     And match response contains { name: '#(azureClaudeConnName)', provider: 'azure', enabled: true }
@@ -648,7 +649,7 @@ Feature: Model Gateway connections and provider models, the admin API over the g
     Then status 200
     And match response contains { connection: '#(azureClaudeConnName)', provider: 'azure', model: '#(azureDeployment)', dialect: 'openai', enabled: true }
     And match response.config == { resource: '#(azureResource)' }
-    And match response.secret_ref.key == keyName
+    And match response.secretRef.key == keyName
     And assert !karate.pretty(response).contains(keyValue)
 
     Given path endpointsPath, claudeName
@@ -656,7 +657,7 @@ Feature: Model Gateway connections and provider models, the admin API over the g
     Then status 200
     And match response contains { connection: '#(azureClaudeConnName)', provider: 'azure', model: '#(azureClaudeDeployment)', dialect: 'anthropic', enabled: true }
     And match response.config == { resource: '#(azureResource)' }
-    And match response.secret_ref.key == keyName
+    And match response.secretRef.key == keyName
     And assert !karate.pretty(response).contains(keyValue)
 
     # delete: models first, then the connection
@@ -684,7 +685,7 @@ Feature: Model Gateway connections and provider models, the admin API over the g
 
     # a connection with nothing beneath it is legal; its models arrive through the model routes
     Given path connectionsPath
-    And request { name: '#(singleConnName)', provider: 'openai', auth_type: 'static_bearer', secret_ref: '#(singleKeyName)' }
+    And request { name: '#(singleConnName)', provider: 'openai', authType: 'static_bearer', secretRef: '#(singleKeyName)' }
     When method post
     Then status 201
     And match response.models == '#[0]'
@@ -730,7 +731,7 @@ Feature: Model Gateway connections and provider models, the admin API over the g
     Then assert responseStatus == 201 || responseStatus == 409
 
     Given path connectionsPath
-    And request { name: '#(effectiveConnName)', provider: 'openai', auth_type: 'static_bearer', secret_ref: '#(effectiveKeyName)', models: [{ model: '#(providerModel)' }] }
+    And request { name: '#(effectiveConnName)', provider: 'openai', authType: 'static_bearer', secretRef: '#(effectiveKeyName)', models: [{ model: '#(providerModel)' }] }
     When method post
     Then status 201
     * def effectiveModel = response.models[0].name
