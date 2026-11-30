@@ -12,6 +12,9 @@ Feature: Create (or reuse) a compute and wait until it can really execute SQL.
                 { name: 'my-compute', image: 'repo/spark:4-tag', queryAcceleratorEnabled: true })
     karate.call('classpath:iomete/helpers/compute/create-compute.feature',
                 { name: 'my-compute', dataPlane: 'dp-1' })
+  skipReadiness: true returns right after the create and the lookup, without the explicit start call, the
+  waits or the warm-up query (the create itself deploys it, so it is STARTING), for a caller that only needs
+  the compute to exist (and stops it at once).
   Returns computeName, computeId and computeDataPlane (the resolved plane, null when local —
   callers running their own queries pick v1/v2 by it, like the warm-up below does).
   A compute that already exists is reused as-is, so these
@@ -132,6 +135,10 @@ Feature: Create (or reuse) a compute and wait until it can really execute SQL.
     # on compute.dataPlane being present, so a list response without the field degrades to no-op.
     * if (targetDataPlane && compute.dataPlane && compute.dataPlane != targetDataPlane) karate.fail('compute "' + computeName + '" already exists on data plane ' + compute.dataPlane + ', but ' + targetDataPlane + ' was requested — delete this compute and re-run')
 
+    # for callers that run their own queries and must pick the same v1/v2 path (null = local)
+    * def computeDataPlane = targetDataPlane ? targetDataPlane : null
+    * if (karate.get('skipReadiness')) karate.abort()
+
     # start it — tolerate errors when it is already running/starting
     Given url baseUrl
     And path computePath, compute.id, 'start'
@@ -231,6 +238,3 @@ Feature: Create (or reuse) a compute and wait until it can really execute SQL.
       """
     * def warmUpFailure = waitUntilReady()
     * if (warmUpFailure !== true) karate.fail(warmUpFailure)
-
-    # for callers that run their own queries and must pick the same v1/v2 path (null = local)
-    * def computeDataPlane = targetDataPlane ? targetDataPlane : null

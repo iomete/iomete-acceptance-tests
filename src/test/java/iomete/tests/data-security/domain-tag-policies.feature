@@ -18,7 +18,7 @@ Feature: Private domain tag policies, the domain's owners tag its columns and ma
     * def adminHeaders = { 'X-API-Token': '#(token)', Authorization: '#("Bearer " + token)' }
     * if (!platformAtLeast('4.0.3-rc3')) { karate.log('domain tag policies need 4.0.3-rc3: skipping'); karate.abort() }
     * def privateDomainsFlag = karate.callSingle('classpath:iomete/helpers/settings/enable-private-domains.feature')
-    * if (!privateDomainsFlag.enabled && privateDomainsFlag.flagKnown && java.lang.System.getenv('IOMETE_PRIVATE_DOMAINS_SET_FLAG') == 'true') karate.fail('IOMETE_PRIVATE_DOMAINS_SET_FLAG is true, but the privateDomains rollout flag could not be turned on')
+    * if (!privateDomainsFlag.enabled && privateDomainsFlag.flagKnown && java.lang.System.getenv('IOMETE_PRIVATE_DOMAINS_SET_FLAG') == 'true') karate.fail('IOMETE_PRIVATE_DOMAINS_SET_FLAG is true, but private domains are still off: turn on features.privateDomains.enabled in the install values (the rollout flag on older builds)')
     * if (!privateDomainsFlag.enabled) { karate.log('private domains cannot be created on this target: skipping'); karate.abort() }
 
   Scenario: a private domain's owner tags a column and manages a tag mask and a tag access policy the admin never sees
@@ -102,9 +102,12 @@ Feature: Private domain tag policies, the domain's owners tag its columns and ma
     When method post
     Then status 200
 
-    # the owner tags a column of the domain's catalog, and it applies with no admin review
+    # the owner tags a column of the domain's catalog, and it applies with no admin review.
+    # The catalog service caches the catalog list for 5 minutes, so it can answer 404 or 503 for a new catalog that long
+    * configure retry = { count: 65, interval: 5000 }
     Given path requestsPath
     And request karate.merge(column, { requestType: 'ADD' })
+    And retry until responseStatus != 404 && responseStatus != 503
     When method post
     Then status 201
     And match response.status == 'APPROVED'

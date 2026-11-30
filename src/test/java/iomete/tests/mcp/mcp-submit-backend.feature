@@ -9,16 +9,27 @@ Feature: MCP server - new queries go to the iom-sql version the sqlEditorV2 flag
   and get_query_result. A run covers whichever value the target has; the other value needs the
   flag set the other way, on this target or another.
 
+  A query on v1 cannot be found in Query Monitoring by its ID, so run_query, get_query_status and
+  get_query_result carry a query_id_note saying so. On v2 the key is not there at all.
+
   Background:
     * url baseUrl
     # builds from main always run it; set to the first release that sends new queries by the flag
     * def submitByFlagRelease = '4.1.0'
     * if (!platformAtLeast(submitByFlagRelease)) { karate.log('MCP sends new queries by the sqlEditorV2 flag from ' + submitByFlagRelease + ', skipping on ' + platformVersion); karate.abort() }
+    # builds from main always run it; set to the first release that adds query_id_note
+    * def queryIdNoteRelease = '4.1.0'
+    * def queryIdNoteWanted = platformAtLeast(queryIdNoteRelease)
+    * if (!queryIdNoteWanted) karate.log('MCP adds query_id_note from ' + queryIdNoteRelease + ', not checking it on ' + platformVersion)
     # MCP is off by default for customers
     * if (!mcpServerEnabled) { karate.log('MCP is off on this environment, skipping'); karate.abort() }
     * def sqlCompute = karate.callSingle('classpath:iomete/tests/sql/setup/sql-compute.feature', { domain: domain })
     * def callTool = function(name, args, allowToolError){ return karate.call('classpath:iomete/helpers/mcp/call-tool.feature', { name: name, args: args, allowToolError: !!allowToolError }) }
     * def submitBackend = read('classpath:iomete/helpers/mcp/submit-backend.js')
+    * def queryIdNote = "Known limitation: this query ID can't be used to search Query Monitoring. Query Monitoring lists this query under a different ID. To find it there, filter by part of the SQL text. This works with SQL Editor V2, which an administrator can turn on."
+    # present with the exact text on v1, no such key on v2; checked with match steps, because
+    # karate.match() called from JS only returns { pass } and never fails the scenario
+    * def noteShape = function(backend){ return !queryIdNoteWanted ? '#ignore' : backend == 'sql-v1' ? queryIdNote : '#notpresent' }
 
   Scenario: run_query submits where sqlEditorV2 points, and the query reads back on that version
     * def expected = submitBackend(baseUrl)
@@ -33,15 +44,18 @@ Feature: MCP server - new queries go to the iom-sql version the sqlEditorV2 flag
     * def query = run.structuredContent.value
     * match query.query_id == '#string'
     * match query.backend == expected
+    * match query contains { query_id_note: '#(noteShape(expected))' }
 
     # run_query returns once its inline wait ends, which can be before the query has finished
     * def waitFinished = read('classpath:iomete/helpers/mcp/wait-query-finished.js')
     * match waitFinished(domain, query.query_id) == 'COMPLETED'
     * def status = callTool('get_query_status', { domain: domain, query_id: query.query_id }).structuredContent
     * match status.backend == expected
+    * match status contains { query_id_note: '#(noteShape(expected))' }
     * match status.query_status contains { query_id: '#(query.query_id)', status: 'COMPLETED' }
 
     * def result = callTool('get_query_result', { domain: domain, query_id: query.query_id, limit: 1 }).structuredContent.value
     * match result.backend == expected
+    * match result contains { query_id_note: '#(noteShape(expected))' }
     * def ids = result.query_result.rows.map(r => Number(r.id))
     * match ids == [1]

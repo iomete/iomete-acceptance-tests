@@ -24,6 +24,8 @@ Feature: Create a domain.
     And request body
     And retry until !(isPrivate && responseStatus == 400 && karate.toString(response).contains('feature is not enabled'))
     When method post
+    # an install with private domains on refuses admin-managed domains, so point to an existing one
+    * if (responseStatus == 400 && karate.toString(response).contains('Admin-managed domains cannot be created')) karate.fail('could not create domain ' + domainId + ': this install has private domains on, so it refuses admin-managed domains. Set IOMETE_DOMAIN to an existing domain to run the suite in it')
     # a deleted domain keeps its id reserved, which is what a repeat under a cleaned-up run id meets
     * if (responseStatus != createdStatus) karate.fail('could not create domain ' + domainId + ' (' + responseStatus + '): ' + karate.toString(response) + '. If an earlier cleanup deleted it, run `make clean` or set a new IOMETE_RUN_ID')
     * if (isPrivate && response.isPrivate != true) karate.fail('domain ' + domainId + ' was created but is not private: ' + karate.toString(response))

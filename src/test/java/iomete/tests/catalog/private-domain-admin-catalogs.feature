@@ -2,9 +2,10 @@
 Feature: Admin catalog API with a private domain's catalog, which it treats as missing
 
   A catalog owned by a private domain belongs to that domain's owners alone. The admin catalog
-  API acts as if it does not exist, and never hands a global catalog to a private domain. One
-  journey over a catalog the domain's owner creates, and one over a global catalog an admin tries
-  to give to the domain. Admin work on global catalogs stays in `catalog-admin-actions.feature`.
+  API acts as if it does not exist. The admin can grant a private domain global catalogs, but
+  never make the domain a catalog's owner. One journey over a catalog the domain's owner creates,
+  and one over the catalogs an admin gives to the domain.
+  Admin work on global catalogs stays in `catalog-admin-actions.feature`.
 
   Private domains arrived in 4.0.3 and can only be created with the `privateDomains` rollout
   flag on, so both scenarios skip on older platforms, and where the flag is off and
@@ -21,7 +22,7 @@ Feature: Admin catalog API with a private domain's catalog, which it treats as m
     # a target that does not know the flag (a build from before it) skips too
     * def privateDomainsFlag = karate.callSingle('classpath:iomete/helpers/settings/enable-private-domains.feature')
     * def privateDomainsOn = privateDomainsFlag.enabled
-    * if (!privateDomainsOn && privateDomainsFlag.flagKnown && java.lang.System.getenv('IOMETE_PRIVATE_DOMAINS_SET_FLAG') == 'true') karate.fail('IOMETE_PRIVATE_DOMAINS_SET_FLAG is true, but the privateDomains rollout flag could not be turned on')
+    * if (!privateDomainsOn && privateDomainsFlag.flagKnown && java.lang.System.getenv('IOMETE_PRIVATE_DOMAINS_SET_FLAG') == 'true') karate.fail('IOMETE_PRIVATE_DOMAINS_SET_FLAG is true, but private domains are still off: turn on features.privateDomains.enabled in the install values (the rollout flag on older builds)')
     * def flagOffReason = privateDomainsFlag.flagKnown ? 'the privateDomains rollout flag is off, and IOMETE_PRIVATE_DOMAINS_SET_FLAG is not true, so it is not turned on' : 'this target does not know the privateDomains rollout flag, or it is off and IOMETE_PRIVATE_DOMAINS_SET_FLAG is not true'
     * if (!privateDomainsOn) karate.log(flagOffReason, '- skipping')
     * if (!privateDomainsOn) karate.abort()
@@ -53,6 +54,7 @@ Feature: Admin catalog API with a private domain's catalog, which it treats as m
     * def ownerHeaders = null
     * def privateCatalog = null
     * def globalCatalog = null
+    * def bulkCatalog = null
 
     # teardown: the private domain's catalog as its owner (no admin can delete it), the global
     # catalog, the domain and the owner. Every step runs, and one failure fails the run.
@@ -69,6 +71,9 @@ Feature: Admin catalog API with a private domain's catalog, which it treats as m
         });
         step('global catalog', function() {
           if (globalCatalog) karate.call('classpath:iomete/helpers/catalog/delete-catalog.feature', { catalogName: globalCatalog });
+        });
+        step('bulk catalog', function() {
+          if (bulkCatalog) karate.call('classpath:iomete/helpers/catalog/delete-catalog.feature', { catalogName: bulkCatalog });
         });
         step('domain', function() {
           var res = karate.http(baseUrl + '/api/v1/admin/domains/' + privateDomain).headers(adminHeaders).delete();
@@ -170,28 +175,41 @@ Feature: Admin catalog API with a private domain's catalog, which it treats as m
     And match response contains { name: '#(privateCatalog)', ownerDomainId: '#(privateDomain)', description: '#(catalogBody(privateCatalog).description)' }
     And match response.properties !contains { key: 'karate.edited', value: 'yes' }
 
-  Scenario: an admin cannot give a global catalog to a private domain
-    A private domain only reaches storage through its own catalogs and the built-in one, so
-    granting it a global catalog, one at a time or in bulk, and making it the owner are refused.
+  Scenario: an admin grants a private domain global catalogs, but never makes it their owner
+    Global catalogs, one at a time or in bulk, reach the domain's own catalog list, and making the
+    private domain a catalog's owner is refused. A catalog another domain owns is refused too, which
+    iom-core's tests cover. Before 4.1.0 every grant to a private domain was refused, so older
+    targets expect 403.
 
+    * def grantsAllowed = platformAtLeast('4.1.0')
+    * def grantStatus = grantsAllowed ? 200 : 403
     * def globalCatalog = 'karate_priv_global_' + runId + '_' + suffix
+    * def bulkCatalog = 'karate_priv_bulk_' + runId + '_' + suffix
     * def deleted = call read('classpath:iomete/helpers/catalog/delete-catalog.feature') { catalogName: '#(globalCatalog)' }
+    * def deletedBulk = call read('classpath:iomete/helpers/catalog/delete-catalog.feature') { catalogName: '#(bulkCatalog)' }
     * def globalBody = catalogBody(globalCatalog)
     * remove globalBody.credentials
     Given path catalogsPath
     And request globalBody
     When method post
     Then status 200
+    # a second catalog for the bulk grant: repeating the pair the single grant stored breaks a unique key
+    * def bulkBody = catalogBody(bulkCatalog)
+    * remove bulkBody.credentials
+    Given path catalogsPath
+    And request bulkBody
+    When method post
+    Then status 200
 
     Given path catalogsPath, globalCatalog, 'permissions'
     And request { domains: ['#(privateDomain)'] }
     When method post
-    Then status 403
+    Then match responseStatus == grantStatus
 
     Given path catalogsPath, 'permissions', 'bulk'
-    And request [ { catalogName: '#(globalCatalog)', domains: ['#(privateDomain)'] } ]
+    And request [ { catalogName: '#(bulkCatalog)', domains: ['#(privateDomain)'] } ]
     When method post
-    Then status 403
+    Then match responseStatus == grantStatus
 
     Given path catalogsPath, globalCatalog, 'owner'
     And request { domainId: '#(privateDomain)' }
@@ -205,4 +223,22 @@ Feature: Admin catalog API with a private domain's catalog, which it treats as m
     Given path catalogsPath, globalCatalog, 'permissions'
     When method get
     Then status 200
-    And match response !contains privateDomain
+    * def granted = response.indexOf(privateDomain) >= 0
+    * match granted == grantsAllowed
+    Given path catalogsPath, bulkCatalog, 'permissions'
+    When method get
+    Then status 200
+    * def grantedBulk = response.indexOf(privateDomain) >= 0
+    * match grantedBulk == grantsAllowed
+
+    # the domain's owner sees what was granted next to its own catalogs
+    * configure headers = ownerHeaders
+    Given path domainSettingsPath, 'catalogs'
+    When method get
+    Then status 200
+    * def ownerSees = response.items.map(c => c.name)
+    * def ownerSeesGlobal = ownerSees.indexOf(globalCatalog) >= 0
+    * match ownerSeesGlobal == grantsAllowed
+    * def ownerSeesBulk = ownerSees.indexOf(bulkCatalog) >= 0
+    * match ownerSeesBulk == grantsAllowed
+    * configure headers = adminHeaders

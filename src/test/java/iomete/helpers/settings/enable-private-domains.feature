@@ -4,14 +4,17 @@ Feature: Whether private domains can be created on this target, turning the priv
   Returns enabled, and flagKnown (false on a build from before the flag, or when the flag is off
   and IOMETE_PRIVATE_DOMAINS_SET_FLAG is not true, since the admin read hides it).
 
-  Creating a private domain needs the privateDomains rollout flag, which is off by default. Where
-  it is off, the helper turns it on (a global override, left on) only when
+  An install turns private domains on with its chart's privateDomains feature value, which
+  api/v1/modules reports, from 4.1.0. 4.0.3 used a privateDomains rollout flag instead, off by default,
+  and a backend can still be older than its chart. Where that flag is off, the helper turns it on (a global override, left on) only when
   IOMETE_PRIVATE_DOMAINS_SET_FLAG is true, which the all-in-one and e2e workflows set. Otherwise
-  enabled is false and the caller skips (dev, release, a customer install). An abort here would
+  enabled is false and the caller skips (release, a customer install). An abort here would
   only end the helper, so the caller decides. The change can take a moment to reach iom-identity, so
   create-domain.feature retries a private create the flag still refuses.
 
   Scenario: read the flag, turn it on where allowed
+    * def installOn = karate.callSingle('classpath:iomete/helpers/settings/feature-flags.feature', { baseUrl: baseUrl }).flags.privateDomains == true
+
     Given url baseUrl
     And path 'api/v1/admin/feature-flags/privateDomains'
     When method get
@@ -27,7 +30,8 @@ Feature: Whether private domains can be created on this target, turning the priv
     * def allowed = java.lang.System.getenv('IOMETE_PRIVATE_DOMAINS_SET_FLAG') == 'true'
     * def set = !flagOn && allowed ? karate.call('classpath:iomete/helpers/settings/set-private-domains-flag.feature').set : false
     * if (set && globalValue() != true) karate.fail('the privateDomains override was saved, but the flag still reads off')
-    * def enabled = flagOn || set
-    # a hidden flag that is off and not ours to set reads the same as a missing one
-    * def flagKnown = !hidden || enabled
+    * def enabled = installOn || flagOn || set
+    # a hidden flag that is off and not ours to set reads the same as a missing one; with the
+    # switch on, private domains still off is a broken setup, not an old build
+    * def flagKnown = !hidden || enabled || allowed
     * if (!flagKnown) karate.log('privateDomains flag is off or not known on this target, so it cannot create private domains')

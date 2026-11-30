@@ -64,15 +64,18 @@ Feature: SQL — monitoring details and performance metrics (V2 API)
 
   Scenario: monitoring response for CANCELLED query has cancelledBy
     Given path queriesPath
-    And request { statement: "SELECT java_method('java.lang.Thread','sleep',cast(20000 as long))", clusterName: '#(computeName)' }
+    And request { statement: "SELECT java_method('java.lang.Thread','sleep',cast(40000 as long))", clusterName: '#(computeName)' }
     When method post
     Then status 200
     * def queryId = response.queryId
 
-    * configure retry = { count: 15, interval: 1000 }
+    # wait for RUNNING: a cancel while SUBMITTED is refused; 90 s covers queueing behind an earlier sleep
+    * configure retry = { count: 30, interval: 3000 }
     Given path queriesPath, queryId
-    And retry until response.status != 'PENDING'
+    And retry until response.status != 'PENDING' && response.status != 'SUBMITTED'
     When method get
+    Then status 200
+    And match response.status == 'RUNNING'
 
     Given path queriesPath, queryId
     When method delete
@@ -88,15 +91,18 @@ Feature: SQL — monitoring details and performance metrics (V2 API)
 
   Scenario: cancel query via monitoring endpoint
     Given path queriesPath
-    And request { statement: "SELECT java_method('java.lang.Thread','sleep',cast(20000 as long))", clusterName: '#(computeName)' }
+    And request { statement: "SELECT java_method('java.lang.Thread','sleep',cast(40000 as long))", clusterName: '#(computeName)' }
     When method post
     Then status 200
     * def queryId = response.queryId
 
-    * configure retry = { count: 15, interval: 1000 }
+    # wait for RUNNING: a cancel while SUBMITTED is refused; 90 s covers queueing behind an earlier sleep
+    * configure retry = { count: 30, interval: 3000 }
     Given path queriesPath, queryId
-    And retry until response.status != 'PENDING'
+    And retry until response.status != 'PENDING' && response.status != 'SUBMITTED'
     When method get
+    Then status 200
+    And match response.status == 'RUNNING'
 
     # wait for monitoring to have it
     * configure retry = { count: 5, interval: 2000 }

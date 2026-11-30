@@ -105,7 +105,7 @@ function fn() {
   // sparkMajor lets version-divergent scenarios branch or self-skip.
   const requestedImage = String(karate.properties['iomete.sparkImage']
     || java.lang.System.getenv('IOMETE_SPARK_IMAGE')
-    || 'spark-py:3.5.7-latest').trim();
+    || 'spark-py:3.5.9-latest').trim();
   const sparkImage = requestedImage.indexOf('/') < 0
     ? imageRef(requestedImage.indexOf(':') < 0 ? 'spark-py:' + requestedImage : requestedImage)
     : requestedImage;
@@ -162,6 +162,17 @@ function fn() {
     // The client of the OIDC integration tests/identity/oidc-manual-endpoints.feature creates. Not
     // shared: the scenario deletes it itself, and cleanup-run only removes one a cancelled run left.
     oidcClient: 'karate-oidc-' + runId,
+    // One user per admin role, shared by the features that check what each admin may do in a
+    // domain (helpers/user/admin-personas.feature), keyed by the role each holds.
+    adminPersonas: {
+      DOMAIN_MANAGER: 'karate-adm-domain-' + runId,
+      IAM_MANAGER: 'karate-adm-iam-' + runId,
+      SPARK_CATALOG_MANAGER: 'karate-adm-catalog-' + runId,
+      DATA_SECURITY_AND_AUDIT_MANAGER: 'karate-adm-security-' + runId,
+      COMPUTE_RESOURCES_MANAGER: 'karate-adm-compute-' + runId,
+      ADMINISTRATION_MANAGER: 'karate-adm-admin-' + runId,
+      READ_ONLY_ADMIN: 'karate-adm-readonly-' + runId
+    },
     // The SQL and security computes are run-owned like the databases: created once per run
     // via callSingle, shared across features, dropped by cleanup-run. Still keyed by image
     // too — the two e2e legs share one run id and must not share a compute.
@@ -271,6 +282,8 @@ function fn() {
   // With the fixed domain, runs share them instead.
   config.eventStream = config.domainOwnedByRun ? 'karate-es-' + runId + '-' + imageHash : 'karate-es';
   config.compatCompute = config.domainOwnedByRun ? 'karate-compat-' + runId + '-' + imageHash : 'karate-tests-compatibility';
+  // A compute the suite keeps STOPPED, to prove a refusal (tests/mcp/mcp-run-query-unusable-targets.feature); same naming as the compat compute.
+  config.stoppedCompute = config.domainOwnedByRun ? 'karate-stopped-' + runId + '-' + imageHash : 'karate-tests-stopped';
 
   // The domain has to exist before any feature runs, so a feature never needs its own guard.
   // It sits after the headers above: the called feature runs as admin. The domain teardown

@@ -40,3 +40,19 @@ Feature: Data security — a denied user is refused SELECT on the salaries table
     * match result.queryResponse.errorMessage contains 'Permission denied'
     * match result.queryResponse.errorMessage contains user
     * match result.queryResponse.errorMessage contains 'salaries'
+
+  Scenario: karate-security-user is refused an UPDATE on salaries when it is submitted
+    A denied write is refused before the query is stored as running: the submit answers 403 with
+    the Ranger message, where a denied SELECT is accepted and fails later. The statement matches
+    no row, so it changes nothing if the deny has not reached the compute yet and is simply retried.
+    * if (!platformAtLeast('4.1.0')) { karate.log('the 403 at submit ships in 4.1.0: skipping on ' + platformVersion); karate.abort() }
+    * def statement = 'UPDATE ' + database + '.salaries SET bonus = bonus WHERE customer_id = -1'
+
+    * def isRefused = function(r){ return r.submitStatus == 403 }
+    * def result = call read('classpath:iomete/helpers/query/run-query-v2-as.feature') { userToken: '#(userToken)', computeName: '#(computeName)', statement: '#(statement)', predicate: '#(isRefused)', attempts: 15 }
+
+    * match result.submitStatus == 403
+    * match result.submitBody.errorCode == 'QUERY_ACCESS_DENIED'
+    * match result.submitBody.errorMessage contains 'Permission denied'
+    * match result.submitBody.errorMessage contains user
+    * match result.submitBody.errorMessage contains 'salaries'
