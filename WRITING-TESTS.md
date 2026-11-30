@@ -215,7 +215,7 @@ Don't use fixed sleeps. Poll until the state you want, with a limit:
 ```gherkin
     * configure retry = { count: 60, interval: 5000 }
     Given path 'api/v2/domains', domain, 'compute', computeId
-    And retry until response.status == 'ACTIVE'
+    And retry until response.driverStatus == 'ACTIVE'
     When method get
     Then status 200
 ```
