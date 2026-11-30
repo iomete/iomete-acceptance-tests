@@ -101,6 +101,7 @@ Requests are sent as the admin. To act as another user, set the headers to that 
     * configure afterScenario =
       """
       function() {
+        karate.configure('headers', { 'X-API-Token': token, Authorization: 'Bearer ' + token });
         karate.call('classpath:iomete/helpers/user/delete-user.feature', { username: username });
       }
       """
