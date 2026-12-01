@@ -1,9 +1,9 @@
 @lock=stream
 Feature: Event Stream — a value sent over HTTP reaches the Iceberg table unchanged
 
-  Covers the chain, not the type conversions: gateway route, proxy, papyrus writing Avro, the
-  loader committing Parquet, and the row readable over SQL. Conversions belong in papyrus's and
-  the loader's own unit tests; what no single service can prove is the round trip.
+  Covers the chain, not the type conversions: gateway route, proxy, the handler writing Avro, the
+  sink committing Parquet, and the row readable over SQL. Conversions belong in the handler's
+  own unit tests; what no single service can prove is the round trip.
 
   setup/seed-events.feature posts the events once per run and waits for the loader; the scenarios
   only read. Posting per scenario meant waiting out a loader cycle for each one.
