@@ -1,8 +1,8 @@
 @lock=stream
 Feature: Event Stream — a column added to a live table is picked up
 
-  Crosses three services: the catalog serves the new schema, papyrus caches it for 60s, and the
-  loader skips any Iceberg column the Avro record has no field for. Owns its table, since altering
+  Crosses three services: the catalog serves the new schema, the handler caches it for 60s, and the
+  sink skips any Iceberg column the Avro record has no field for. Owns its table, since altering
   a shared one would change what the other features assert against.
 
   Background:
@@ -49,7 +49,7 @@ Feature: Event Stream — a column added to a live table is picked up
 
     * runQuery('ALTER TABLE ' + table + ' ADD COLUMN extra string')
 
-    # Sent while papyrus still has the old schema cached: it must still land, since losing the
+    # Sent while the handler still has the old schema cached: it must still land, since losing the
     # event would be worse than leaving the new column null on it.
     * send(table, [{ id: 2, name: 'during' }])
 
