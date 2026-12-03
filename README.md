@@ -118,6 +118,16 @@ These tests skip unless you give them what they need in `.env` (or with `-e` for
 
 **GitLab.** Use a project with at least one file at its root and no more than 20 branches, and a token with the `read_api` scope. Give the project's browser address, not the `git@...` address.
 
+## Tests that need more from your install
+
+**SQL schema parity** (`src/test/java/iomete/tests/sql/schema-parity`). These tests compare the older V1 schema API (`/api/v1/schema/...`) with the V2 one. They skip unless the `arrowFlightForDbExplorer` feature flag is on. When they run, they also expect:
+
+- **A `default` domain that can read `spark_catalog`.** The older V1 routes always answer for the `default` domain, whichever domain the run uses.
+- **The Spark Connect services running**: the `iom-spark-connect-rest-client` deployment and the `iom-spark-connect` Spark application. The V1 routes run their SQL there, and answer `500` if it takes longer than 30 seconds.
+- **Every catalog the `default` domain can see to answer.** Listing all namespaces runs `SHOW DATABASES` on each of them, so a single broken catalog, for example a JDBC catalog whose database is unreachable, makes the whole listing answer `500`.
+
+To find a broken catalog on IOMETE 4.0.0 or later, call `GET /api/v1/schema/namespaces/v2` as an admin. It lists every catalog of the `default` domain, with an `errorMessage` for each one that fails. Fix that catalog, or remove it from the `default` domain.
+
 ## What the suite creates
 
 - **A domain for each run**, named `karate-<run id>-...`. Everything the run starts lives in it, and `make cleanup` deletes it. On IOMETE versions before 4.0.2, which cannot delete a domain, the suite uses one domain named `karate` and keeps it. To use a domain you already have instead, set `IOMETE_DOMAIN`. The suite never deletes that one.
@@ -177,3 +187,4 @@ $env:IOMETE_ADMIN_PASSWORD = "your-admin-password"
 - **Tests fail with `401` after a while**: the token in `IOMETE_TOKEN` expired. Remove it and set `IOMETE_ADMIN_PASSWORD` instead.
 - **"Unable to locate a Java Runtime"**: install Java 21 and make sure `java -version` shows it.
 - **Computes never start**: your install cannot pull the Spark image. Set `IOMETE_IMAGE_REGISTRY` to the registry your install uses.
+- **Schema parity tests fail with `500` from `/api/v1/schema/...`**: an answer after about 30 seconds means the Spark Connect services are down or slow, and a quick one means a catalog of the `default` domain is broken. See [Tests that need more from your install](#tests-that-need-more-from-your-install).
