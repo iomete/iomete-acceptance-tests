@@ -1,8 +1,8 @@
 Feature: Delete every karate-owned event stream in the domain (manual teardown).
 
-  The suite's shared stream (karate-es) is never deleted automatically, the same way the computes
-  are left running. A killed run's lifecycle stream (karate-es-lc-{runId}) is removed by
-  make cleanup-run-computes for that run id. This removes the shared stream and every karate-es-*
+  Each run's streams (karate-es-{hash}-{runId}, karate-es-lc-{runId}) are removed by
+  make cleanup-run-computes for that run id. Older versions of the suite shared one fixed
+  karate-es stream in the karate domain, which nothing deletes. This removes that one and every karate-es-*
   stream by hand, an overlapping run's lifecycle stream included: each replica holds 2 CPU / 4 GiB
   of the namespace quota, so a stale or wedged one is worth clearing.
 

@@ -146,6 +146,9 @@ function fn() {
     dmlDb: 'spark_catalog.karate_dml_db_' + runId,
     securityDb: 'spark_catalog.karate_security_db_' + runId,
     securityUser: 'karate-security-user-' + runId,
+    // The security user's read access to securityDb, so the data-security features do not depend
+    // on the platform's default spark_catalog.* policy, which an install may have removed.
+    securityPolicy: 'karate-security-allow-' + runId,
     maintenanceCatalog: 'karate_maintenance_' + runId,
     maintenancePolicy: 'karate-maintenance-' + runId,
     eventStreamDb: 'spark_catalog.karate_es_db_' + runId,
@@ -158,6 +161,9 @@ function fn() {
     // every table in catalogDb, so they need no teardown of their own.
     catalogEvolvedTable: 'karate_catalog_evolved_' + imageKey + '_' + runId,
     catalogDroppedTable: 'karate_catalog_dropped_' + imageKey + '_' + runId,
+    // A partitioned Iceberg table with an explicit property, indexed by the same sync, for
+    // tests/mcp/mcp-describe-table.feature (describe_table's live partition spec and properties).
+    catalogPartitionedTable: 'karate_catalog_part_' + imageKey + '_' + runId,
     catalogSyncJob: 'karate-catalog-sync-' + runId,
     // The client of the OIDC integration tests/identity/oidc-manual-endpoints.feature creates. Not
     // shared: the scenario deletes it itself, and cleanup-run only removes one a cancelled run left.
@@ -278,11 +284,14 @@ function fn() {
       + (givenDomain ? 'set a shorter IOMETE_DOMAIN' : 'set a shorter IOMETE_RUN_ID'));
   }
 
-  // Objects whose Kubernetes names would clash across run domains, which share namespaces.
-  // With the fixed domain, runs share them instead.
-  config.eventStream = config.domainOwnedByRun ? 'karate-es-' + runId + '-' + imageHash : 'karate-es';
-  config.compatCompute = config.domainOwnedByRun ? 'karate-compat-' + runId + '-' + imageHash : 'karate-tests-compatibility';
-  // A compute the suite keeps STOPPED, to prove a refusal (tests/mcp/mcp-run-query-unusable-targets.feature); same naming as the compat compute.
+  // Per run in every domain, the fixed one included: run domains share Kubernetes namespaces, and
+  // a fixed-name object shared across runs had no owner to delete it. Keyed by image too, since the
+  // image legs of one run share its id. The run id comes last, so make cleanup-run-computes, which
+  // deletes names ending in -{runId}, finds whatever a cancelled run left.
+  config.eventStream = 'karate-es-' + imageHash + '-' + runId;
+  config.compatCompute = 'karate-compat-' + imageHash + '-' + runId;
+  // A compute the suite keeps STOPPED, to prove a refusal (tests/mcp/mcp-run-query-unusable-targets.feature).
+  // Per run in a run's own domain, whose deletion removes it; fixed and shared in the karate domain.
   config.stoppedCompute = config.domainOwnedByRun ? 'karate-stopped-' + runId + '-' + imageHash : 'karate-tests-stopped';
 
   // The domain has to exist before any feature runs, so a feature never needs its own guard.
@@ -338,6 +347,20 @@ function fn() {
     || java.lang.System.getenv('IOMETE_MCP_URL') || baseUrl).replace(/\/+$/, '');
   if (!/^https?:\/\//i.test(config.mcpBaseUrl)) {
     throw new Error('IOMETE_MCP_URL must start with https:// or http://, e.g. http://localhost:8000 (got "' + config.mcpBaseUrl + '")');
+  }
+
+  // Whether external event streams are on. With it off the gateway serves no ingest route (a POST
+  // answers 405 from nginx), so tests/event-stream skips. Unlike the flags above, a missing flag
+  // reads as on: installs before 4.0.0 don't serve it, and the tests ran there before it existed.
+  config.eventStreamEnabled = flags.eventStream != false;
+  // The install's MCP response cap (its MCP_MAX_BYTES), when an operator lowered it on purpose; null when unset.
+  const mcpMaxBytesText = karate.properties['iomete.mcpMaxBytes'] || java.lang.System.getenv('IOMETE_MCP_MAX_BYTES');
+  config.mcpMaxBytes = null;
+  if (mcpMaxBytesText) {
+    if (!/^[0-9]+$/.test(String(mcpMaxBytesText).trim()) || parseInt(mcpMaxBytesText, 10) <= 0) {
+      throw new Error('IOMETE_MCP_MAX_BYTES must be a positive integer, the install\'s MCP_MAX_BYTES (got "' + mcpMaxBytesText + '")');
+    }
+    config.mcpMaxBytes = parseInt(mcpMaxBytesText, 10);
   }
 
   // Whether the AI services (Model Gateway) are enabled: a 404 or the console's HTML page means not.
@@ -401,9 +424,9 @@ function fn() {
     }
   }
 
-  // Only the compat compute is pinned to the local plane; the SQL/security pair is run-owned
-  // (see fixtures) and rotates like every other per-run fixture.
-  const sharedComputeNames = [
+  // Only the pre-V2 compat compute is pinned to the local plane; every other compute rotates
+  // across planes with the strategy.
+  const localOnlyComputeNames = [
     config.compatCompute
   ];
 
@@ -415,7 +438,7 @@ function fn() {
         + baseUrl + ' has none — this is a planes-only target: run with IOMETE_DATA_PLANE_STRATEGY=external (or mixed)');
     }
     if (strategyPlanes.length == 0) return null;
-    if (sharedComputeNames.indexOf(name) >= 0) return null;
+    if (localOnlyComputeNames.indexOf(name) >= 0) return null;
     return strategyPlanes[hashString(name + runId) % strategyPlanes.length];
   };
 

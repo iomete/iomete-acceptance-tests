@@ -1,0 +1,64 @@
+[
+  {
+    "name": "suggest_table_descriptions",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "catalog": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "columns": {
+          "enum": [
+            "all",
+            "undescribed",
+            "none"
+          ],
+          "type": "string"
+        },
+        "compute_cluster": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "domain": {
+          "type": "string"
+        },
+        "names": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 200,
+          "type": "array"
+        },
+        "namespace": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "table": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "table_description": {
+          "default": true,
+          "type": "boolean"
+        },
+        "use_samples": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "catalog",
+        "namespace",
+        "table"
+      ],
+      "type": "object"
+    }
+  }
+]

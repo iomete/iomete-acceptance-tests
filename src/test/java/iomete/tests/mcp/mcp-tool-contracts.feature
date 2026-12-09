@@ -6,7 +6,8 @@ Feature: MCP server - the tool contract customers' agents are written against
   agents on upgrade, and a platform change under a tool breaks what it answers. This checks
   the deployed server through the gateway, as the suite's admin:
   - tools/list stays backward compatible with setup/data/tools-baseline.json, the way an
-    OpenAPI compatibility check guards a REST API (rules in helpers/mcp/breaking-changes.js).
+    OpenAPI compatibility check guards a REST API (rules in helpers/mcp/breaking-changes.js),
+    and with setup/data/tools-baseline-ai-kit.json where the AI kit is deployed.
     It lives here, not in the server's tests, so a server change cannot update its own
     baseline in the same pull request.
   - a query runs through run_query and pages through get_query_result, so the platform side
@@ -30,7 +31,17 @@ Feature: MCP server - the tool contract customers' agents are written against
     # the diff reads one page, so a paged list fails here instead of as removed tools
     * match toolsListResponse.result.nextCursor == '#notpresent'
     * def compare = read('classpath:iomete/helpers/mcp/breaking-changes.js')
-    * def diff = compare(read('classpath:iomete/tests/mcp/setup/data/tools-baseline.json'),toolsListResponse.result.tools)
+    # the server lists the AI kit's tools only where the chart deploys the kit, which tells it so from 4.2.0;
+    # the kit probe reads baseUrl, so it says nothing about a server IOMETE_MCP_URL points at
+    * def separateServer = !read('classpath:iomete/helpers/mcp/same-endpoint.js')(mcpBaseUrl, baseUrl)
+    * if (separateServer) karate.log('MCP calls go to ' + mcpBaseUrl + ', not ' + baseUrl + ', so the AI kit tools are not compared')
+    * def aiKit = !separateServer && platformAtLeast('4.2.0') ? karate.callSingle('classpath:iomete/helpers/settings/ai-kit.feature', { baseUrl: baseUrl }) : null
+    * if (aiKit && aiKit.status == 200 && aiKit.enabled && aiKit.service != 'iom-ai-kit') karate.fail('ai-kit/version answered service "' + aiKit.service + '", expected iom-ai-kit')
+    * def withAiKit = aiKit != null && aiKit.enabled
+    * def baseline = read('classpath:iomete/tests/mcp/setup/data/tools-baseline.json')
+    * def aiKitBaseline = read('classpath:iomete/tests/mcp/setup/data/tools-baseline-ai-kit.json')
+    * if (withAiKit) karate.log('the AI kit is deployed, comparing its tools too:', aiKitBaseline.map(t => t.name).join(', '))
+    * def diff = compare(withAiKit ? baseline.concat(aiKitBaseline) : baseline, toolsListResponse.result.tools)
     * karate.log('non-breaking tool changes:', diff.notes)
     * match diff.breaking == []
 
@@ -91,3 +102,29 @@ Feature: MCP server - the tool contract customers' agents are written against
     * match firstPage.query_result.truncated == false
     * match typed(secondPage.query_result.rows) == employees.slice(2, 4)
     * match secondPage.pagination.next_cursor == '#notpresent'
+
+  Scenario: run_query and explain_query refuse a one-part namespace before anything is submitted
+    * if (!platformAtLeast('4.2.0')) { karate.log('platform ' + platformVersion + ' predates the namespace check, skipping'); karate.abort() }
+    # a namespace names a catalog and a namespace; a one-part value failed or ran somewhere other than the caller meant.
+    # The refusal comes before any submit, so no compute is needed
+    * def callTool = function(name, args, allowToolError){ return karate.call('classpath:iomete/helpers/mcp/call-tool.feature', { name: name, args: args, allowToolError: !!allowToolError }) }
+    * def runDenied = callTool('run_query', { domain: domain, sql: 'SELECT 1', namespace: 'default', inline_row_limit: 1 }, true)
+    * def explainDenied = callTool('explain_query', { domain: domain, sql: 'SELECT 1', namespace: 'default' }, true)
+    * def denials = ([runDenied, explainDenied])
+    * match each denials contains deep { result: { isError: true }, structuredContent: { code: 'denied.invalid_input', message: '#? _.includes("catalog.namespace")', details: { argument: 'namespace', query_id: '#notpresent' } } }
+
+  Scenario: run_query runs a query in a catalog.namespace pair
+    * def sqlCompute = karate.callSingle('classpath:iomete/tests/sql/setup/sql-compute.feature', { domain: domain })
+    * if (isRemotePlane(sqlCompute.computeDataPlane)) { karate.log('compute is on a remote plane, skipping'); karate.abort() }
+    # the run's own database, not spark_catalog.default, which a new session already starts in
+    * def data = karate.callSingle('classpath:iomete/tests/sql/setup/test-data.feature', { domain: domain })
+    * def parts = data.database.split('.')
+    * def callTool = function(name, args){ return karate.call('classpath:iomete/helpers/mcp/call-tool.feature', { name: name, args: args }) }
+    * def args = { domain: '#(domain)', compute_cluster: '#(sqlCompute.computeName)', sql: 'SELECT current_catalog() AS cat, current_database() AS db', namespace: '#(data.database)', inline_row_limit: 1 }
+    * def response = callTool('run_query', args)
+    * def query = response.structuredContent.value
+    # on v2 the reply can come before the query completed, so the rows are always read from the stored result
+    * def finalStatus = query.query_status == 'COMPLETED' ? 'COMPLETED' : read('classpath:iomete/helpers/mcp/wait-query-finished.js')(domain, query.query_id)
+    * match finalStatus == 'COMPLETED'
+    * def page = callTool('get_query_result', { domain: domain, query_id: query.query_id, limit: 1 }).structuredContent.value
+    * match page.query_result.rows == [{ cat: '#(parts[0])', db: '#(parts[1])' }]

@@ -6,11 +6,12 @@ Feature: A table of this run that the data catalog has indexed, invoked once per
     def indexed = karate.callSingle('classpath:iomete/tests/catalog/setup/indexed-table.feature', { domain: domain })
   Returns catalogName, database (bare, no catalog prefix), tableName, qualified (catalog.db.table),
   tableId (the catalog's own id for the row) and computeName, plus evolvedTable and droppedTable,
-  the two tables tests/catalog/catalog-resync.feature changes in Spark before syncing again.
+  the two tables tests/catalog/catalog-resync.feature changes in Spark before syncing again, and
+  partitionedTable, the partitioned Iceberg table tests/mcp/mcp-describe-table.feature describes.
 
   The database, the tables and the sync job are run-owned fixtures (karate-config.js,
   `fixtures.catalogDb`, `fixtures.catalogTable`, `fixtures.catalogEvolvedTable`,
-  `fixtures.catalogDroppedTable` and `fixtures.catalogSyncJob`), dropped by
+  `fixtures.catalogDroppedTable`, `fixtures.catalogPartitionedTable` and `fixtures.catalogSyncJob`), dropped by
   `make cleanup-run`. The database and tables are named per image leg as well as per run, and the sync always
   runs, see the note at the call.
 
@@ -37,6 +38,11 @@ Feature: A table of this run that the data catalog has indexed, invoked once per
     * def droppedTable = fixtures.catalogDroppedTable
     * match runQuery('CREATE OR REPLACE TABLE ' + fixtures.catalogDb + '.' + evolvedTable + ' (id INT)').status == 'COMPLETED'
     * match runQuery('CREATE TABLE IF NOT EXISTS ' + fixtures.catalogDb + '.' + droppedTable + ' (id INT)').status == 'COMPLETED'
+
+    # Partitioned by a day transform, a bucket and an identity column, with one explicit property.
+    * def partitionedTable = fixtures.catalogPartitionedTable
+    * def partitionedDdl = 'CREATE OR REPLACE TABLE ' + fixtures.catalogDb + '.' + partitionedTable + ' (id BIGINT, ts TIMESTAMP, region STRING) USING iceberg PARTITIONED BY (days(ts), bucket(4, id), region) TBLPROPERTIES (\'write.format.default\'=\'parquet\')'
+    * match runQuery(partitionedDdl).status == 'COMPLETED'
 
     # Always synced, even when the listing already has a row of this name: cleanup-run drops the
     # Spark table but the catalog keeps its row until the next sync, so a test-one repeat under

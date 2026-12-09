@@ -20,6 +20,7 @@ Feature: Event Stream — scale, stop, update and start a stream
   actions, input validation, and the code-examples endpoint.
 
   Background:
+    * if (!eventStreamEnabled) { karate.log('event streams are turned off on this install (eventStream flag), skipping'); karate.abort() }
     # Event streams only run on the built-in data plane. Skip if the target has none.
     * def planes = karate.callSingle('classpath:iomete/helpers/dataplane/has-local-plane.feature')
     * if (!planes.hasLocalPlane) karate.log('external event streams need a local (default) data plane and this target has none — skipping')
@@ -106,12 +107,14 @@ Feature: Event Stream — scale, stop, update and start a stream
     Then status 200
     And match response[0].name == podPrefix + '0'
 
-    # The pod runs two containers: the ingest server and the table loader.
+    # The pod runs two containers: the ingest server and the table loader, named handler and sink from
+    # 4.2.0 on, when Spark replaces the loader.
+    * def containerNames = platformAtLeast('4.2.0') ? ['handler', 'sink'] : ['http-server', 'table-loader']
     Given path streamsPath, streamId, 'pods', podPrefix + '0', 'containers'
     And retry until response.length == 2 && response.every(c => c.status == 'Running')
     When method get
     Then status 200
-    And match response[*].name contains only ['http-server', 'table-loader']
+    And match response[*].name contains only containerNames
 
     # Kubernetes events for the stream are listed.
     Given path streamsPath, streamId, 'events'

@@ -53,6 +53,10 @@ class ApiTest {
 
     static final String TESTS = "classpath:iomete/tests";
 
+    // Quarantined scenarios are left out unless a run asks for them by tag; our CI runs them
+    // in a pass of their own that never decides the verdict.
+    static final String NOT_QUARANTINED = "~@quarantine";
+
     // A customer's own tests, outside src so a release never replaces them. Run when present.
     static final String CUSTOM_TESTS = "custom-tests";
 
@@ -73,7 +77,11 @@ class ApiTest {
     @TestFactory
     Stream<DynamicNode> testAll() throws IOException, URISyntaxException {
         PROGRESS.info("Suite commit: {}", commit());
-        String options = System.getProperty("karate.options");
+        // Karate falls back to KARATE_OPTIONS, so the exclusion has to reach that too
+        String options = excludeQuarantined(firstSet(System.getProperty("karate.options"), System.getenv("KARATE_OPTIONS")));
+        if (options != null) {
+            System.setProperty("karate.options", options);
+        }
         checkLanes(options);
         if (runsCustomTests(options)) {
             PROGRESS.info("Also running your tests in {}", Path.of(CUSTOM_TESTS).toAbsolutePath());
@@ -83,6 +91,7 @@ class ApiTest {
         JUnitBridgeListener bridge = new JUnitBridgeListener(events, true);
         Runner.Builder builder = Runner.builder()
                 .path(testPaths())
+                .tags(NOT_QUARANTINED)
                 .resultListener(bridge)
                 .listener(ApiTest::logProgress)
                 // Karate's own per-feature summary, which the JUnit tree replaces
@@ -130,6 +139,60 @@ class ApiTest {
         return "unknown";
     }
 
+    static String firstSet(String... values) {
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value;
+            }
+        }
+
+        return null;
+    }
+
+    // A run's own --tags replace the ones set in code, so the exclusion is added to them,
+    // unless the run asks for quarantined scenarios itself. Karate uses a JS-style expression
+    // on its own and drops the other tags, so the exclusion goes into that expression too.
+    static String excludeQuarantined(String options) {
+        if (options == null || options.contains("@quarantine")) {
+            return options;
+        }
+
+        List<String> tokens = new ArrayList<>(io.karatelabs.process.ProcessBuilder.tokenize(options));
+        boolean tagged = false;
+        for (int i = 0; i < tokens.size(); i++) {
+            String token = tokens.get(i);
+            if ((token.equals("--tags") || token.equals("-t")) && i + 1 < tokens.size()) {
+                tagged = true;
+                i++;
+                tokens.set(i, excludeFromExpression(tokens.get(i)));
+            } else if (token.startsWith("--tags=") || token.startsWith("-t=")) {
+                tagged = true;
+                int value = token.indexOf('=') + 1;
+                tokens.set(i, token.substring(0, value) + excludeFromExpression(token.substring(value)));
+            }
+        }
+        if (!tagged) {
+            return options;
+        }
+
+        tokens.add("--tags");
+        tokens.add(NOT_QUARANTINED);
+        return String.join(" ", tokens.stream().map(ApiTest::quote).toList());
+    }
+
+    private static String excludeFromExpression(String tags) {
+        return tags.contains("(") ? "(" + tags + ")&&not('@quarantine')" : tags;
+    }
+
+    // Quotes a token for Karate's tokenizer when it holds whitespace or quotes
+    private static String quote(String token) {
+        if (!token.matches(".*[\\s'\"\\\\].*")) {
+            return token;
+        }
+
+        return "\"" + token.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    }
+
     static List<String> testPaths() {
         return Files.isDirectory(Path.of(CUSTOM_TESTS)) ? List.of(TESTS, CUSTOM_TESTS) : List.of(TESTS);
     }
@@ -151,12 +214,16 @@ class ApiTest {
             return paths;
         }
 
-        String[] tokens = options.replace("\"", "").trim().split("\\s+");
-        for (int i = 0; i < tokens.length; i++) {
-            if (tokens[i].startsWith("-")) {
-                i++;
+        List<String> tokens = io.karatelabs.process.ProcessBuilder.tokenize(options);
+        for (int i = 0; i < tokens.size(); i++) {
+            String token = tokens.get(i);
+            if (token.startsWith("-")) {
+                // --flag=value carries its own value
+                if (!token.contains("=")) {
+                    i++;
+                }
             } else {
-                paths.add(tokens[i]);
+                paths.add(token);
             }
         }
 

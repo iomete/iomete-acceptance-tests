@@ -7,16 +7,14 @@ Feature: Shared compute for the iom-sql tests — invoked once per run via karat
   admin reload the compute's access policies and tags through iom-sql
   (tests/sql/crawler-and-access-refresh.feature); without it that endpoint answers 501.
 
-  Scenario: get or create the sql test computes
+  Scenario: get or create the sql test compute
     # the domain and its namespace must exist before a compute can be created
     * karate.callSingle('classpath:iomete/helpers/domain/ensure-domain.feature', { domain: domain })
 
     # The V2 compute is RUN-OWNED (named in karate-config.js under fixtures, dropped by
     # cleanup-run) and keyed by image too, so the two e2e legs of one run get their own.
-    # The compat compute is pinned to spark:3.5.7-v3 regardless of the run's image, so it
-    # stays fixed-name and long-lived (all runs share the one pre-V2 compute).
+    # The pre-V2 compat compute is not built here: tests/sql/spark-compat-pre-v2.feature owns it.
     * def newComputeName = fixtures.sqlCompute
-    * def oldComputeName = compatCompute
 
     # New Spark compute (V2-compatible: HTTP events + Arrow Fetch, storage injected per plane)
     * def sqlComputeParams =
@@ -37,10 +35,3 @@ Feature: Shared compute for the iom-sql tests — invoked once per run via karat
 
     # before anything reads through it, so its audit events never meet a missing table
     * if (dataAccessAuditEnabled) karate.call('classpath:iomete/helpers/audit/create-audit-table.feature', { domain: domain, computeName: computeName, computeDataPlane: computeDataPlane })
-
-    # Old Spark compute (pre-V2 image, no HTTP events, no Arrow Fetch). One scenario needs it,
-    # and a whole warm compute for one scenario is capacity the overlapping runs want back, so
-    # it is only built when the run asks for it (the nightly one does).
-    * def oldComputeImage = imageRef('spark:3.5.7-v3')
-    * def oldComputeParams = { name: '#(oldComputeName)', image: '#(oldComputeImage)' }
-    * if (includeCompat) karate.call('classpath:iomete/helpers/compute/create-compute.feature', oldComputeParams)

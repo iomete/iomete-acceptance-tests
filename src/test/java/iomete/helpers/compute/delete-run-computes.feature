@@ -3,8 +3,8 @@ Feature: Delete every compute, Jupyter container, streaming job, event stream an
   A cancelled or killed run skips its afterScenario hooks and the cleanup-run teardown, so the
   computes, Jupyter containers, streaming jobs and event streams it created stay up (a streaming
   job never ends on its own, and an event stream holds 2 CPU / 4 GiB per replica until deleted).
-  Everything a run creates ends in -{runId}, so this deletes exactly those and leaves other runs'
-  resources, the shared event stream and the shared compat compute alone.
+  Everything a run creates ends in -{runId} (its event stream and compat compute included), so this
+  deletes exactly those and leaves other runs' resources alone.
 
   Run it with `make cleanup-run-computes`. It targets the local run id by default; pass
   GITHUB_RUN_ID (and GITHUB_RUN_ATTEMPT) or IOMETE_RUN_ID to clean up a CI run instead.
