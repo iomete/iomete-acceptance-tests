@@ -14,6 +14,7 @@ Feature: Register the suite's own small node types (plumbing).
     * def cpu = function(dflt){ return nodeTypeCpu > 0 ? nodeTypeCpu : dflt }
     * def mem = function(dflt){ return nodeTypeMemory > 0 ? nodeTypeMemory : dflt }
     * def sharedCpu = function(dflt){ return sharedComputeCpu > 0 ? sharedComputeCpu : cpu(dflt) }
+    * def syncMem = function(dflt){ return syncDriverMemory > 0 ? syncDriverMemory : mem(dflt) }
     * def wanted =
       """
       [
@@ -22,6 +23,7 @@ Feature: Register the suite's own small node types (plumbing).
         { name: 'karate-exec', description: 'iomete-api-testing-suite: compute executors', memory: '#(mem(2048))', cpu: '#(cpu(750))', spot: false, components: ['EXECUTOR'] },
         { name: 'karate-shared-driver', description: 'iomete-api-testing-suite: shared SQL compute driver', memory: '#(mem(3072))', cpu: '#(sharedCpu(750))', spot: false, components: ['DRIVER'] },
         { name: 'karate-shared-exec', description: 'iomete-api-testing-suite: shared SQL compute executor', memory: '#(mem(2048))', cpu: '#(sharedCpu(750))', spot: false, components: ['EXECUTOR'] },
+        { name: 'karate-sync-driver', description: 'iomete-api-testing-suite: catalog-sync job driver', memory: '#(syncMem(4096))', cpu: '#(cpu(750))', spot: false, components: ['DRIVER'] },
         { name: 'karate-jupyter', description: 'iomete-api-testing-suite: Jupyter containers', memory: 1024, cpu: 500, spot: false, components: ['DRIVER'] }
       ]
       """

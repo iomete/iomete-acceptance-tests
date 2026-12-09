@@ -23,9 +23,10 @@ Feature: Run the catalog-sync job once and wait for it to finish (plumbing).
     * def template = response.item.template
     And match template.mainClass == 'com.iomete.catalogsync.App'
 
-    # a Quarkus app inside the Spark driver: more than karate-xs holds, and no executors. The
-    # run limit sits inside the wait below, so a run this scenario gave up on is already stopped.
-    * def job = karate.call('classpath:iomete/helpers/job/create-job.feature', { name: name, jobTemplate: template, jobDriverType: 'karate-driver', jobSingleNode: true, jobMaxDurationSeconds: '900' })
+    # a Quarkus app inside the Spark driver, with no executors. It reads the whole metastore, so
+    # it gets its own driver type, sized apart from the test computes (IOMETE_SYNC_DRIVER_MEMORY).
+    # The run limit sits inside the wait below, so a run this scenario gave up on is already stopped.
+    * def job = karate.call('classpath:iomete/helpers/job/create-job.feature', { name: name, jobTemplate: template, jobDriverType: 'karate-sync-driver', jobSingleNode: true, jobMaxDurationSeconds: '900' })
 
     # another sync writing the same rows at once (the hourly one, or an overlapping run's) can
     # fail this one, and the sync is safe to repeat, so a failed run gets one more go. 96 polls
