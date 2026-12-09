@@ -1,7 +1,7 @@
 @ignore
 Feature: Shared event stream for the Event Stream tests — invoked via karate.callSingle.
-  Named by eventStream in karate-config.js: per run where the run has its own domain, whose
-  teardown deletes it, and shared by every run in the fixed domain of an older platform.
+  Named by eventStream in karate-config.js, per run in every domain and ending in the run id, so
+  make cleanup-run-computes deletes it (and, in a run's own domain, so does the domain's deletion).
   Callers gate on helpers/dataplane/has-local-plane.feature first: external streams
   deploy through the local plane only, and the create below answers 500 where there is none.
   Returns: streamName, streamId, ingestPath.
@@ -11,7 +11,7 @@ Feature: Shared event stream for the Event Stream tests — invoked via karate.c
     * def streamsPath = 'api/v1/domains/' + domain + '/event-streams'
     * def placement = karate.call('classpath:iomete/helpers/event-stream/stream-placement.feature')
 
-    # 409 means an earlier run already built it, which is the reuse this depends on.
+    # 409 means this run already built it (a retry, or a make test-one repeat under the same id).
     Given url baseUrl
     And path streamsPath
     # The loader pauses ingest once the disk under its volume is half full, and with no volume
@@ -21,7 +21,7 @@ Feature: Shared event stream for the Event Stream tests — invoked via karate.c
     When method post
     Then match responseStatus == '#? _ == 201 || _ == 409'
 
-    # Find it by name whether this run created it or an earlier one did.
+    # Find it by name whether this attempt created it or an earlier one did.
     Given url baseUrl
     And path streamsPath
     And params { searchText: '#(streamName)' }
@@ -34,7 +34,7 @@ Feature: Shared event stream for the Event Stream tests — invoked via karate.c
     * def streamPlane = mine[0].dataPlane
     * if (streamPlane && streamPlane != 'default') karate.fail('event stream "' + streamName + '" is on data plane ' + streamPlane + ', but streams only run on the built-in plane — delete it and re-run')
 
-    # A stream that an earlier run left STOPPED has to be started again before it can ingest.
+    # A stream an earlier attempt left STOPPED has to be started again before it can ingest.
     * def current = mine[0].status
     * if (current == 'STOPPED' || current == 'FAILED') karate.call('classpath:iomete/helpers/event-stream/start-stream.feature', { streamId: streamId })
 

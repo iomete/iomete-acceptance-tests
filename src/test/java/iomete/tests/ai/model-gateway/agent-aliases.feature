@@ -11,12 +11,12 @@ Feature: Model Gateway agent aliases and the writes they refuse
   runs only where `IOMETE_ALLOW_PLATFORM_CHANGES` allows that, like `connections.feature`. The
   connection holds a fake key, and nothing here sends a request to a provider.
 
-  The whole feature skips on platforms older than 4.2.0, which predate agent aliases (builds from
-  main count as newer), and where the AI services are not enabled.
+  The whole feature skips on platforms older than 4.1.0-rc2, which predate agent aliases (builds
+  from main count as newer), and where the AI services are not enabled.
 
   Background:
-    * if (!platformAtLeast('4.2.0')) karate.log('platform ' + platformVersion + ' predates agent aliases, skipping')
-    * if (!platformAtLeast('4.2.0')) karate.abort()
+    * if (!platformAtLeast('4.1.0-rc2')) karate.log('platform ' + platformVersion + ' predates agent aliases, skipping')
+    * if (!platformAtLeast('4.1.0-rc2')) karate.abort()
     * if (!platformChangesAllowed()) karate.abort()
 
     * url baseUrl

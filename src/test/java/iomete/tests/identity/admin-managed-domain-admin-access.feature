@@ -150,6 +150,13 @@ Feature: Admin-managed domain, admins work in it as before private domains
     When method post
     Then status 200
     * set made.catalog = catalogName
+    # iom-cluster caches the catalog configs the schema server loads for 10s and nothing clears
+    # that cache on a create, so the new catalog answers 500 CATALOG_NOT_FOUND for up to 10s
+    * configure retry = { count: 15, interval: 2000 }
+    Given path 'api/v1/admin/schema/catalogs', catalogName, 'namespaces'
+    And retry until responseStatus == 200
+    When method get
+    Then status 200
 
     * def needsCatalogManager = { status: 403, errorCode: 'FORBIDDEN' }
     * def isConfig = function(b) { return b.catalog == catalogName }

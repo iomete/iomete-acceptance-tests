@@ -65,7 +65,8 @@ stop-streaming-jobs:
 cleanup-run:
 	./mvnw -B test -Dkarate.options="--output target/karate-teardown src/test/java/iomete/helpers/cleanup-run-fixtures.feature"
 
-# Delete every compute and Jupyter container one run created (names ending in -<runId>), for after a cancelled run.
+# Delete every compute, Jupyter container, streaming job and event stream one run created (names
+# ending in -<runId>), and its volume, for after a cancelled run.
 #   make cleanup-run-computes                                          # the last local run
 #   make cleanup-run-computes GITHUB_RUN_ID=12345 GITHUB_RUN_ATTEMPT=1 # a CI run
 cleanup-run-computes:

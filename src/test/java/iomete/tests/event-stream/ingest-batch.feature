@@ -7,6 +7,7 @@ Feature: Event Stream — a batch of events arrives whole
   second wait for the loader.
 
   Background:
+    * if (!eventStreamEnabled) { karate.log('event streams are turned off on this install (eventStream flag), skipping'); karate.abort() }
     # external streams need the local plane — self-skip where there is none (see has-local-plane.feature)
     * def planes = karate.callSingle('classpath:iomete/helpers/dataplane/has-local-plane.feature')
     * if (!planes.hasLocalPlane) karate.log('external event streams need a local (default) data plane and this target has none — skipping')

@@ -1,17 +1,14 @@
 @lock=sql
 Feature: SQL — Spark version backward compatibility (V2 API)
 
-  Verifies V1 and V2 flows work on both old and new Spark images.
-  - Old Spark: compute without HTTP event publisher or Arrow Fetch (pre-V2 image)
-  - New Spark: compute with HTTP event publisher + Arrow Fetch (V2-compatible image)
-  V2 requires new Spark image. V1 works on both.
-  Both compute names come from setup/sql-compute.feature (the SQL suite's compute owner).
+  Verifies V1 and V2 flows work side by side on the new Spark image (HTTP event publisher +
+  Arrow Fetch), on the shared compute from setup/sql-compute.feature. The V2 query on an old
+  (pre-V2) image is in spark-compat-pre-v2.feature, which brings its own compute.
 
   Background:
     * url baseUrl
     * def sqlCompute = karate.callSingle('classpath:iomete/tests/sql/setup/sql-compute.feature', { domain: domain })
     * def newComputeName = sqlCompute.computeName
-    * def oldComputeName = sqlCompute.oldComputeName
     * def v1QueriesPath = '/api/v1/domains/' + domain + '/sql/queries'
     * def v2QueriesPath = '/api/v2/domains/' + domain + '/sql/queries'
     * def v1MonitoringPath = '/api/v1/domains/' + domain + '/sql/monitoring/queries'
@@ -98,24 +95,3 @@ Feature: SQL — Spark version backward compatibility (V2 API)
     And retry until response.status == 'COMPLETED'
     When method get
     Then status 200
-
-  # ==========================================================================
-  # V2 query on old compute (no Arrow Flight), proper error message
-  # TODO will adjust response.errorMessage after the task done
-  # ==========================================================================
-
-  Scenario: V2 query on old compute — fails with clear error message
-    # the pre-V2 compute is only built when the run asks for it, which only the nightly does
-    * if (!includeCompat) karate.abort()
-    * def customId = java.util.UUID.randomUUID().toString()
-    Given path v2QueriesPath
-    And request { statement: 'SELECT 1', clusterName: '#(oldComputeName)', queryId: '#(customId)' }
-    When method post
-
-    * configure retry = { count: 120, interval: 500 }
-    Given path v2QueriesPath, customId
-    And retry until ['COMPLETED', 'FAILED'].includes(response.status)
-    When method get
-    Then status 200
-    And match response.status == 'FAILED'
-    And match response.errorMessage == '#notnull'

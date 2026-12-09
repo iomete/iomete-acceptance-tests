@@ -41,7 +41,7 @@ public final class SuiteMain {
     public static void main(String[] args) {
         System.setProperty("io.netty.tryReflectionSetAccessible", "true");
         // The user's choice applies to the suite's own run only; every step sets its own
-        String options = args.length > 0 ? String.join(" ", args) : firstSet(System.getProperty("karate.options"), System.getenv("KARATE_OPTIONS"));
+        String options = args.length > 0 ? String.join(" ", args) : ApiTest.firstSet(System.getProperty("karate.options"), System.getenv("KARATE_OPTIONS"));
 
         String runId = System.getenv().getOrDefault("IOMETE_RUN_ID", "d" + System.currentTimeMillis() / 1000);
         System.setProperty("iomete.runId", runId);
@@ -82,9 +82,10 @@ public final class SuiteMain {
 
         startWatchdog();
         List<String> tests = ApiTest.testPaths();
-        System.setProperty("karate.options", options == null || options.isBlank() ? String.join(" ", tests) : options);
+        System.setProperty("karate.options", options == null || options.isBlank() ? String.join(" ", tests) : ApiTest.excludeQuarantined(options));
         SuiteResult result = builder(null)
                 .path(tests)
+                .tags(ApiTest.NOT_QUARANTINED)
                 .listener(event -> {
                     LAST_EVENT.set(System.currentTimeMillis());
                     return ApiTest.logProgress(event);
@@ -94,16 +95,6 @@ public final class SuiteMain {
 
         cleanup(false);
         System.exit(result.isFailed() ? 1 : 0);
-    }
-
-    private static String firstSet(String... values) {
-        for (String value : values) {
-            if (value != null && !value.isBlank()) {
-                return value;
-            }
-        }
-
-        return null;
     }
 
     // A scenario that hangs would hold the run forever, so a run with no event for this long

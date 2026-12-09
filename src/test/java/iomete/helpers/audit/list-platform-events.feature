@@ -1,11 +1,12 @@
 @ignore
-Feature: List the Model Gateway's admin and chat rows of platform_event_logs for some names or request ids (helper).
+Feature: List a service's rows of platform_event_logs for some names or request ids (helper).
   Usage: def r = karate.call('classpath:iomete/helpers/audit/list-platform-events.feature',
                              { computeName: c, names: ['karate-conn-x'] })
   or, to find the rows of given requests whatever they name (a read has no name to filter on),
   pass `ids: [<x-iomete-request-id>, ...]` instead of `names`. `actionPrefix` picks the rows' kind:
   the default `model_gateway:` is the admin changes, `model_gateway_chat:` the chats (a chat row's
-  `__id__` is the request's `x-iomete-request-id`).
+  `__id__` is the request's `x-iomete-request-id`). `service` picks whose rows: the default
+  `iom-ai-services` is the Model Gateway's, `iom-mcp-server` the MCP server's (action `tool:<name>`).
   and read r.rows: one object per event, oldest first, with id, userId, action, success, payload
   (the stored JSON text), name, decision (chat rows), status and code.
 
@@ -19,6 +20,7 @@ Feature: List the Model Gateway's admin and chat rows of platform_event_logs for
   Scenario: read the rows
     * def quoted = function(list) { return list.map(n => "'" + n.replace(/'/g, "''") + "'").join(', ') }
     * def actionPrefix = karate.get('actionPrefix') || 'model_gateway:'
+    * def service = karate.get('service') || 'iom-ai-services'
     * def byIds = karate.get('ids') != null
     * def matchRows = byIds ? '__id__ IN (' + quoted(ids) + ')' : "get_json_object(payload, '$.name') IN (" + quoted(names) + ')'
     * text statement =
@@ -31,14 +33,14 @@ Feature: List the Model Gateway's admin and chat rows of platform_event_logs for
       FROM (
         SELECT *, row_number() OVER (PARTITION BY __id__ ORDER BY __ts__) AS rn
         FROM spark_catalog.iomete_system_db.platform_event_logs
-        WHERE service = 'iom-ai-services' AND action LIKE '<prefix>%'
+        WHERE service = '<service>' AND action LIKE '<prefix>%'
           AND __ts__ >= current_timestamp() - INTERVAL 1 DAY
           AND <match>
       )
       WHERE rn = 1
       ORDER BY occurred_at
       """
-    * def statement = statement.replace('<prefix>', actionPrefix).replace('<match>', matchRows)
+    * def statement = statement.replace('<service>', service).replace('<prefix>', actionPrefix).replace('<match>', matchRows)
     # the compute answers from its cached copy of the table, which the event stream writes behind its back
     * karate.call('classpath:iomete/helpers/query/run-query-v2.feature', { computeName: computeName, statement: 'REFRESH TABLE spark_catalog.iomete_system_db.platform_event_logs' })
     * def outcome = karate.call('classpath:iomete/helpers/query/run-query-v2.feature', { computeName: computeName, statement: statement })

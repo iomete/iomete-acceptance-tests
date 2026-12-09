@@ -26,6 +26,8 @@ Feature: Delete the fixtures this run owns, the suite's data teardown.
     When method delete
     Then assert responseStatus == 404 || (responseStatus >= 200 && responseStatus < 300)
     * if (responseStatus != 404) removed.push(fixtures.securityUser)
+    # its allow policy on the security database; a no-op when absent, so it is not counted among the removed
+    * karate.call('classpath:iomete/helpers/security/delete-policy.feature', { kind: 'access', name: fixtures.securityPolicy })
 
     # --- one user per admin role (helpers/user/admin-personas.feature) ------------------------
     * def tokenHeaders = { 'X-API-Token': '#(token)', Authorization: '#("Bearer " + token)' }

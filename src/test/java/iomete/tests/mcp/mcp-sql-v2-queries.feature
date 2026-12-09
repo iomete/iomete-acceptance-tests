@@ -60,8 +60,10 @@ Feature: MCP server - reading and cancelling queries that live on iom-sql v2
     * match cancel contains { cancelled: true, query_id: '#(queryId)', backend: 'sql-v2' }
     * match waitFinished(queryId) == 'CANCELLED'
 
-  Scenario: get_query_result reads a v2 result of more than 100 rows up to row 100
-    # v2 stores all 150 rows, but its result has no paging, so MCP reads only the first 100
+  Scenario: get_query_result reads a v2 result of more than 100 rows to the last row
+    # builds from main always run it; set to the first release whose MCP pages v2 past row 100
+    * def v2PagingRelease = '4.2.0'
+    * if (!platformAtLeast(v2PagingRelease)) { karate.log('MCP pages v2 results past row 100 from ' + v2PagingRelease + ', skipping on ' + platformVersion); karate.abort() }
     * def queryId = submitV2('SELECT id FROM range(150) ORDER BY id', 150)
     * match waitFinished(queryId) == 'COMPLETED'
     * def ids = function(page){ return page.query_result.rows.map(r => Number(r.id)) }
@@ -74,27 +76,23 @@ Feature: MCP server - reading and cancelling queries that live on iom-sql v2
     # follows the cursors the server hands back: a byte budget can make a page shorter than asked
     * def walk = function(){ var pages = [], cursor = null; for (var i = 0; i < 200; i++) { var args = { domain: domain, query_id: queryId, limit: pageSize }; if (cursor) args.cursor = cursor; var page = callTool('get_query_result', args).structuredContent.value; pages.push(page); cursor = page.pagination && page.pagination.next_cursor; if (!cursor) return pages } karate.fail('get_query_result still had a next_cursor after 200 pages') }
     * def pages = walk()
+    * assert pages.length > 1
     * match each pages contains { backend: 'sql-v2' }
     * def allIds = pages.map(ids).reduce((a, b) => a.concat(b), [])
-    * match allIds == range(0, 100)
+    * match allIds == range(0, 150)
 
-    # the page that ends at row 100 says the rest is left out, and offers no next page
-    * def last = pages[pages.length - 1]
-    * match last.query_result contains { truncated: true, truncation_reason: '#regex .*sql_v2_row_cap.*', truncation_message: '#string' }
-    * match last.pagination.next_cursor == '#notpresent'
-    * assert pages.length > 1
-    * def first = pages[0]
+    * def results = pages.map(p => p.query_result)
+    * match each results contains { truncated: false }
 
-    # a cursor moved past row 100 is refused, never answered with empty rows: the cursor is
-    # base64url JSON with the row offset under "o". Only that number is replaced in the text: the
-    # cursor also holds a uint64 request hash, which a JSON round trip turns into a BigInt
-    * def Base64 = Java.type('java.util.Base64')
-    * def StandardCharsets = Java.type('java.nio.charset.StandardCharsets')
-    * def wire = '' + new java.lang.String(Base64.getUrlDecoder().decode(first.pagination.next_cursor), StandardCharsets.UTF_8)
-    * match wire contains '"o":'
-    * def pastCapWire = wire.replace(/"o":\d+/, '"o":100')
-    * def pastCap = Base64.getUrlEncoder().withoutPadding().encodeToString(new java.lang.String(pastCapWire).getBytes(StandardCharsets.UTF_8))
-    * def denied = callTool('get_query_result', { domain: domain, query_id: queryId, limit: pageSize, cursor: pastCap }, true)
-    * match denied.result.isError == true
-    * match denied.structuredContent contains { code: 'denied.invalid_input' }
-    * match denied.structuredContent.details contains { reason: 'sql_v2_row_cap', backend: 'sql-v2' }
+  Scenario: get_query_result reads the DATE and TIMESTAMP cells of a v2 result as text
+    # builds from main always run it; set to the first release whose iom-sql and MCP both do cellFormat
+    * def v2DisplayRelease = '4.2.0'
+    * if (!platformAtLeast(v2DisplayRelease)) { karate.log('MCP reads iom-sql v2 cells as text from ' + v2DisplayRelease + ', skipping on ' + platformVersion); karate.abort() }
+    # timestamp_micros fixes the instant, so the UTC text does not depend on the compute's time zone
+    * def queryId = submitV2("SELECT DATE'2024-11-24' AS d, timestamp_micros(1732442400123456) AS ts", 10)
+    * match waitFinished(queryId) == 'COMPLETED'
+
+    # limit 1: an install can lower its row limit below the default page size of 100
+    * def page = callTool('get_query_result', { domain: domain, query_id: queryId, limit: 1 }).structuredContent.value
+    * match page contains { backend: 'sql-v2' }
+    * match page.query_result.rows == [{ d: '2024-11-24', ts: '2024-11-24 10:00:00.123456Z' }]

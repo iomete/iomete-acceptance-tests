@@ -2,7 +2,8 @@
 Feature: MCP server - a plain user's tool calls follow the platform's policies
 
   The test users are plain users made per run, each signed in with its own login token. None of
-  them holds an admin role, because a Domain Manager holds every domain permission. Each may use
+  them holds a domain-granting admin role, because a Domain Manager holds every domain permission;
+  only the log reader gets Read-Only Admin, which grants none. Each may use
   MCP through a domain role that carries Use MCP (`mcp/use`). The policy under test, in plain words:
 
   - Catalog search: a member of a domain whose roles give View Data Catalog finds the run's
@@ -10,8 +11,8 @@ Feature: MCP server - a plain user's tool calls follow the platform's policies
     `denied.permission`, and the refusal does not repeat the platform's message, which names the
     caller. Every member gets View Data Catalog through the `default` role, so the refused user
     is in a domain of its own whose default role has it removed.
-  - Log access: a user may read `spark_catalog.iomete_system_db.platform_event_logs` through
-    `run_query` unless a Ranger policy denies it. Here one user is denied, and only that user.
+  - Log access: only an audit reader may read `spark_catalog.iomete_system_db.platform_event_logs`
+    through `run_query`. A plain user is refused, and a user given Read-Only Admin reads it.
   - Masking: a user under a mask policy on `customers.email` reads a masked value through
     `run_query` and `sample_table`, while the admin still reads the clear text.
 
@@ -227,10 +228,12 @@ Feature: MCP server - a plain user's tool calls follow the platform's policies
     * assert deniedText.indexOf(denied.email) < 0
     * assert deniedText.indexOf(denied.userToken) < 0
 
-  Scenario: a Ranger deny keeps one user out of the platform event log table while another reads it
+  Scenario: only an audit reader reads the platform event log table, a plain user is refused
+    The platform closes its own tables in iomete_system_db to everyone but audit readers (Read-Only
+    Admin or Data Security and Audit Manager), above any stored policy, so no deny policy is needed.
     Creates the table where it is missing, as the docs ask an admin to, so it takes the
-    platform-changes gate. The deny names the database with its catalog: the policy API reads a
-    bare name as a catalog name, and the deny would match nothing.
+    platform-changes gate.
+    * if (!platformAtLeast('4.2.0')) { karate.log('platform ' + platformVersion + ' leaves the platform event log table to stored policies, skipping'); karate.abort() }
     * if (!platformChangesAllowed()) { karate.log('IOMETE_ALLOW_PLATFORM_CHANGES is not true, skipping: the scenario creates the platform event log table where it is missing'); karate.abort() }
     * def compute = karate.callSingle('classpath:iomete/tests/data-security/setup/security-compute.feature', { domain: domain })
     # with sqlEditorV2 off MCP submits through the v1 SQL API, which only reaches a compute on the local plane
@@ -242,39 +245,29 @@ Feature: MCP server - a plain user's tool calls follow the platform's policies
     * def readerUser = 'karate-mcpp-log-ok-' + runId
     * def blockedUser = 'karate-mcpp-log-no-' + runId
     * def role = 'karate-mcpp-log-' + runId + '-' + attempt
-    * def policyName = 'karate-mcpp-deny-logs-' + runId
     * eval created.users.push(readerUser, blockedUser); created.members.push(readerUser, blockedUser)
     * eval created.computeGrants.push({ username: readerUser, computeName: computeName }, { username: blockedUser, computeName: computeName })
-    * eval created.policies.push({ kind: 'access', name: policyName })
 
     * createRole(domain, role)
     * def reader = call read('classpath:iomete/tests/mcp/setup/policy-user.feature') { username: '#(readerUser)', domain: '#(domain)', role: '#(role)', computeName: '#(computeName)' }
     * def blocked = call read('classpath:iomete/tests/mcp/setup/policy-user.feature') { username: '#(blockedUser)', domain: '#(domain)', role: '#(role)', computeName: '#(computeName)' }
-    * def denyPolicy =
-      """
-      {
-        name: '#(policyName)',
-        description: 'iomete-api-testing-suite: deny one test user the platform event log table',
-        resources: [ { databases: ['spark_catalog.iomete_system_db'], tables: ['platform_event_logs'], columns: ['*'] } ],
-        denyPolicyItems: [ { users: ['#(blockedUser)'], accesses: ['ALL'] } ]
-      }
-      """
-    * def policy = call read('classpath:iomete/helpers/security/create-policy.feature') { kind: 'access', policy: '#(denyPolicy)' }
+    # Read-Only Admin holds no domain permission, so the reader's MCP access still comes from the domain role
+    * def granted = call read('classpath:iomete/helpers/user/add-roles.feature') { username: '#(readerUser)', roles: ['READ_ONLY_ADMIN'] }
 
     * waitUntilUsable(reader.userToken)
     * waitUntilUsable(blocked.userToken)
     * def sql = 'SELECT count(*) AS n FROM ' + logTable
 
-    # the user the policy does not name reads the table
+    # the audit reader reads the table once the role reaches the compute's Ranger plugin, which takes longer than a grant
     # a compute grant can arrive after whoami already works
-    * def readerRun = retryUntil(() => runAs(reader.userToken, computeName, sql), r => !r.failed, 15)
+    * def readerRun = retryUntil(() => runAs(reader.userToken, computeName, sql), r => !r.failed, 40)
     * if (readerRun.failed) karate.fail('run_query as ' + readerUser + ' failed: ' + redact(JSON.stringify(readerRun.body)))
     * match readerRun.rows == '#[1]'
 
-    # the denied user is refused once the policy has reached the compute
+    # the plain user is refused by the platform's own policy
     * def refused = function(r){ return r.failed && JSON.stringify(r.body).indexOf('Permission denied') >= 0 }
     * def blockedRead = retryUntil(() => runAs(blocked.userToken, computeName, sql), refused, 15)
-    * if (!blockedRead.failed) karate.fail('run_query as ' + blockedUser + ' still read the log table after the deny: ' + JSON.stringify(blockedRead.rows))
+    * if (!blockedRead.failed) karate.fail('run_query as ' + blockedUser + ' read the log table without an audit role: ' + JSON.stringify(blockedRead.rows))
     * def blockedText = JSON.stringify(blockedRead.body)
     * match blockedText contains 'Permission denied'
     * match blockedText contains 'platform_event_logs'

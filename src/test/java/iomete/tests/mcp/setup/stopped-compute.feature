@@ -1,7 +1,7 @@
 @ignore
 Feature: A compute that stays STOPPED, for the MCP refusal of a stopped compute (invoked via karate.callSingle).
-  Fixed-name and long-lived like the compat compute (`stoppedCompute` in karate-config.js: per run in a run's
-  own domain, shared in the `karate` domain). It is looked up first, so one that already exists is only stopped.
+  Long-lived on purpose (`stoppedCompute` in karate-config.js: per run in a run's own domain,
+  fixed-name and shared in the `karate` domain). It is looked up first, so one that already exists is only stopped.
   A new one is created with skipReadiness (no wait for ACTIVE, no warm-up query) and stopped straight away:
   the platform accepts a stop in any state, a compute that is still STARTING included.
   Nothing else uses it, so it stays STOPPED between runs; the run's domain delete removes it, and the shared one is left alone. Returns computeName and computeId.
