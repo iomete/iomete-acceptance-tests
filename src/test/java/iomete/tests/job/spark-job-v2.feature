@@ -11,6 +11,9 @@ Feature: Spark jobs V2, a job the console's way, run, observed, retried and kill
   while a SparkPi run can finish between two polls. Validation, conflicts and permissions are
   iom-cluster's own logic and stay in its tests.
 
+  Logs are downloaded per pod, as the console does: the run-level download is not supported on
+  Splunk and Elasticsearch log stores, while the per-pod one works on every log store.
+
   Background:
     * url baseUrl
     * def jobName = 'karate-spark-v2-' + runId
@@ -56,7 +59,8 @@ Feature: Spark jobs V2, a job the console's way, run, observed, retried and kill
     When method get
     Then status 200
     # job-{appId}-driver on current platforms, {appId}-driver on older ones
-    And match response.find(p => p.name.endsWith(appId + '-driver')) == '#notnull'
+    * def driverPod = response.find(p => p.name.endsWith(appId + '-driver'))
+    And match driverPod == '#notnull'
 
     # the driver's own output, read from the pod; SparkPi prints its estimate
     * configure retry = { count: 12, interval: 5000 }
@@ -67,7 +71,8 @@ Feature: Spark jobs V2, a job the console's way, run, observed, retried and kill
     Then status 200
     And match each response == { date: '#number', logLine: '#string' }
 
-    Given path jobsPath, job.jobId, 'runs', appId, 'logs', 'download'
+    # downloaded per pod, as the console does; it reads only the run's own time window
+    Given path jobsPath, job.jobId, 'runs', appId, 'instances', driverPod.name, 'logs', 'download'
     When method get
     Then status 200
     And assert responseBytes.length > 0

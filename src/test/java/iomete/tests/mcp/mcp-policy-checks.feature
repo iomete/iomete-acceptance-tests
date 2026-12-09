@@ -14,7 +14,8 @@ Feature: MCP server - a plain user's tool calls follow the platform's policies
   - Log access: only an audit reader may read `spark_catalog.iomete_system_db.platform_event_logs`
     through `run_query`. A plain user is refused, and a user given Read-Only Admin reads it.
   - Masking: a user under a mask policy on `customers.email` reads a masked value through
-    `run_query` and `sample_table`, while the admin still reads the clear text.
+    `run_query` and `sample_table`, while the admin still reads the clear text. The user reads
+    `customers` through an allow policy of its own, since an install can narrow the default one.
 
   Ranger policies apply only to this run's test users, never to everyone, since other features
   read the same tables. Grants reach MCP after up to about 20 s plus its identity cache, and
@@ -283,12 +284,26 @@ Feature: MCP server - a plain user's tool calls follow the platform's policies
     * def maskedUser = 'karate-mcpp-mask-' + runId
     * def role = 'karate-mcpp-mask-' + runId + '-' + attempt
     * def policyName = 'karate-mcpp-mask-email-' + runId
+    * def allowName = 'karate-mcpp-mask-read-' + runId
     * eval created.users.push(maskedUser); created.members.push(maskedUser)
     * eval created.computeGrants.push({ username: maskedUser, computeName: computeName })
     * eval created.policies.push({ kind: 'mask', name: policyName })
+    * eval created.policies.push({ kind: 'access', name: allowName })
 
     * createRole(domain, role)
     * def masked = call read('classpath:iomete/tests/mcp/setup/policy-user.feature') { username: '#(maskedUser)', domain: '#(domain)', role: '#(role)', computeName: '#(computeName)' }
+    # a mask only changes what a reader sees, so the user needs SELECT of its own: an install can
+    # remove or narrow the platform's default policy that lets every user read spark_catalog.*
+    * def allowPolicy =
+      """
+      {
+        name: '#(allowName)',
+        description: 'iomete-api-testing-suite: one MCP test user reads customers, so its mask can be checked',
+        resources: [ { databases: ['#(database)'], tables: ['customers'], columns: ['*'] } ],
+        allowPolicyItems: [ { users: ['#(maskedUser)'], accesses: ['SELECT'] } ]
+      }
+      """
+    * def allow = call read('classpath:iomete/helpers/security/create-policy.feature') { kind: 'access', policy: '#(allowPolicy)' }
     * def maskPolicy =
       """
       {

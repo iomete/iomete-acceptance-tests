@@ -32,6 +32,9 @@ Feature: Data security — a table Ranger hides from a user stays out of the tab
     fallback is the path under test; the seeded database is the positive control. The admin
     access check first shows the catalog service denies SELECT through this policy, since
     Ranger's lag varies; only then is the V2 listing retried. With the leak it never empties.
+    The schema server lists a database to a user only when its policies allow the user something
+    in it, so a user allowed nothing there gets 404, the answer for a missing database; a user
+    allowed another object there gets 200 without the table. The leak is a 200 that lists it.
     # teardown first, so a failed step leaves nothing: policy, table, database, as admin
     * def policyName = 'karate-deny-hidden-table-' + runId
     * configure afterScenario =
@@ -81,10 +84,11 @@ Feature: Data security — a table Ranger hides from a user stays out of the tab
     * configure retry = { count: 40, interval: 3000 }
     Given path schemaPath, 'catalogs', catalogName, 'namespaces', hiddenDb, 'tables'
     And params fresh
-    And retry until responseStatus == 200 && !response.map(t => t.name).includes(hiddenTable)
+    And retry until responseStatus == 404 || (responseStatus == 200 && !response.map(t => t.name).includes(hiddenTable))
     When method get
-    Then status 200
-    And match response.map(t => t.name) !contains hiddenTable
+    * assert responseStatus == 200 || responseStatus == 404
+    * def hiddenListing = responseStatus == 200 ? response.map(t => t.name) : []
+    * match hiddenListing !contains hiddenTable
 
     # ===== Positive control: the same user still lists the seeded database's tables =====
     Given path schemaPath, 'catalogs', catalogName, 'namespaces', visibleDb, 'tables'
@@ -96,9 +100,13 @@ Feature: Data security — a table Ranger hides from a user stays out of the tab
     # ===== MCP list_tables, as the user, shows the same =====
     * def mcpOn = mcpServerEnabled
     * if (!mcpOn) karate.log('MCP is off on this environment, skipping the list_tables checks')
-    * def hiddenViaMcp = mcpOn ? callTool('list_tables', { domain: domain, catalog: catalogName, namespace: hiddenDb, force_refresh: true }) : null
+    # the hidden database answers error.not_found when the user may see nothing in it, as above
+    * def hiddenCall = mcpOn ? karate.call('classpath:iomete/helpers/mcp/call-tool.feature', { name: 'list_tables', args: { domain: domain, catalog: catalogName, namespace: hiddenDb, force_refresh: true }, userToken: userToken, allowToolError: true }) : null
+    * def hiddenViaMcp = mcpOn ? hiddenCall.structuredContent : null
+    * def hiddenMissingViaMcp = mcpOn && hiddenCall.result.isError == true && hiddenViaMcp != null && hiddenViaMcp.code == 'error.not_found'
+    * if (mcpOn && hiddenCall.result.isError && !hiddenMissingViaMcp) karate.fail('list_tables failed on the hidden database: ' + redact(JSON.stringify(hiddenViaMcp)))
     * def visibleViaMcp = mcpOn ? callTool('list_tables', { domain: domain, catalog: catalogName, namespace: visibleDb, force_refresh: true }) : null
     * if (mcpOn) karate.log('list_tables hidden: ' + redact(JSON.stringify(hiddenViaMcp)))
-    * if (mcpOn && JSON.stringify(hiddenViaMcp.tables).indexOf(hiddenTable) >= 0) karate.fail('list_tables showed the hidden table: ' + redact(JSON.stringify(hiddenViaMcp)))
+    * if (mcpOn && !hiddenMissingViaMcp && JSON.stringify(hiddenViaMcp.tables).indexOf(hiddenTable) >= 0) karate.fail('list_tables showed the hidden table: ' + redact(JSON.stringify(hiddenViaMcp)))
     * if (mcpOn && JSON.stringify(visibleViaMcp.tables).indexOf('customers') < 0) karate.fail('list_tables lost the seeded table: ' + redact(JSON.stringify(visibleViaMcp)))
     * configure headers = adminHeaders
