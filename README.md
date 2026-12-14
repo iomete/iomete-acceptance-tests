@@ -121,7 +121,7 @@ These tests skip unless you give them what they need in `.env` (or with `-e` for
 ## What the suite creates
 
 - **A domain for each run**, named `karate-<run id>-...`. Everything the run starts lives in it, and `make cleanup` deletes it. On IOMETE versions before 4.0.2, which cannot delete a domain, the suite uses one domain named `karate` and keeps it. To use a domain you already have instead, set `IOMETE_DOMAIN`. The suite never deletes that one.
-- **Six small node types** named `karate-*`. They stay, so the next run can reuse them.
+- **Seven small node types** named `karate-*`. They stay, so the next run can reuse them.
 - **Users, groups, catalogs, databases, policies and secrets.** Their names start with `karate-` or `karate_` and carry the run id. Each test removes what it creates, and `make cleanup` removes the rest.
 
 `make cleanup` ends with a `WARNING:` line for each thing it leaves behind on purpose.
@@ -143,6 +143,7 @@ All settings go in `.env`, or `-e` for Docker. Only the first two are required.
 | `IOMETE_SPARK_IMAGE` | Spark image tag to test. Default `3.5.7-latest` |
 | `IOMETE_ALLOW_PLATFORM_CHANGES` | `true` also runs the tests that change platform-wide state. Default off |
 | `IOMETE_DATA_PLANE_STRATEGY` | With several data planes: `local` (default), `external` or `mixed` |
+| `IOMETE_SYNC_DRIVER_MEMORY` | Memory in MB of the catalog-sync job's driver (`karate-sync-driver`). Raise it if the catalog tests' sync is killed or aborted on a large metastore. Default `4096` |
 
 If a value contains `#`, `$` or quotes, export it from your shell instead and delete its line from `.env`.
 

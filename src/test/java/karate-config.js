@@ -128,6 +128,10 @@ function fn() {
     || java.lang.System.getenv('IOMETE_NODE_TYPE_CPU') || '0', 10);
   const nodeTypeMemory = parseInt(karate.properties['iomete.nodeTypeMemory']
     || java.lang.System.getenv('IOMETE_NODE_TYPE_MEMORY') || '0', 10);
+  // Memory of the catalog-sync job's driver, in MB. The sync reads the whole metastore, so what it
+  // needs grows with the install, not with the tests; unset keeps its own default
+  const syncDriverMemory = parseInt(karate.properties['iomete.syncDriverMemory']
+    || java.lang.System.getenv('IOMETE_SYNC_DRIVER_MEMORY') || '0', 10);
   // CPU of the run's shared SQL compute, which every query lane leans on; unset sizes it like the rest
   const sharedComputeCpu = parseInt(karate.properties['iomete.sharedComputeCpu']
     || java.lang.System.getenv('IOMETE_SHARED_COMPUTE_CPU') || '0', 10);
@@ -210,6 +214,7 @@ function fn() {
     computeSuffix: computeSuffix,
     nodeTypeCpu: nodeTypeCpu,
     nodeTypeMemory: nodeTypeMemory,
+    syncDriverMemory: syncDriverMemory,
     sharedComputeCpu: sharedComputeCpu,
     sparkConnectCert: sparkConnectCert,
     includeCompat: includeCompat,
