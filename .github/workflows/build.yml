@@ -26,10 +26,9 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+      - uses: iomete/.github/actions/setup-java@main
         if: ${{ hashFiles('pom.xml') != '' }}
         with:
-          distribution: temurin
           java-version: '21'
           cache: maven
 
