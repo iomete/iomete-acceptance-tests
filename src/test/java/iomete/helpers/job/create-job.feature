@@ -2,7 +2,8 @@
 Feature: Create (or reuse) a Spark job definition (plumbing).
   Building block for tests that need a real Spark application — call it with:
     def job = karate.call('classpath:iomete/helpers/job/create-job.feature', { name: 'my-job' })
-  and read job.jobId. Pass sparkVersion to pick a different image tag, or dataPlane to target a
+  and read job.jobId. Pass sparkVersion to pick a different image tag (jobImage for a whole
+  image reference), or dataPlane to target a
   specific data plane instead of the default:
     def job = karate.call('classpath:iomete/helpers/job/create-job.feature', { name: 'my-job', dataPlane: 'dp-1' })
   Without an explicit dataPlane, the run's data-plane STRATEGY decides (dataPlaneFor in
@@ -93,7 +94,8 @@ Feature: Create (or reuse) a Spark job definition (plumbing).
     When method get
     Then status 200
     * def jobUser = response.id
-    * def jobSparkImage = sparkVersionArg ? imageRef('spark-py:' + sparkVersionArg) : sparkImage
+    # jobImage is a full image reference, for a registry other than the run's own
+    * def jobSparkImage = karate.get('jobImage', null) || (sparkVersionArg ? imageRef('spark-py:' + sparkVersionArg) : sparkImage)
 
     # SparkPi fits the suite's smallest type, or the smallest this environment has
     * def picked = karate.call('classpath:iomete/helpers/compute/pick-node-types.feature', { preferredDriver: driverPreference, preferredExecutor: 'karate-xs' })

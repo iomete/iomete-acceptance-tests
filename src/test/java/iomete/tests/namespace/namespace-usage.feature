@@ -77,6 +77,8 @@ Feature: Namespace quotas report what is really running in the namespace
     * def planes = karate.callSingle('classpath:iomete/helpers/dataplane/has-local-plane.feature')
     * if (!planes.hasLocalPlane || computePlane != 'default') karate.log('compute is not on a CONNECTED local plane — the v1 assign path cannot be shown here')
     * if (!planes.hasLocalPlane || computePlane != 'default') karate.abort()
+    * if (!adminManagedDomainsAllowed) karate.log('private domains are on without dev mode, so no admin-managed domain can be created, skipping')
+    * if (!adminManagedDomainsAllowed) karate.abort()
 
     # A domain of its own, so the suite's domain never loses a namespace mid-run. Per attempt where
     # domains can be deleted (a deleted id stays reserved); before 4.0.2 a fixed, shared one.

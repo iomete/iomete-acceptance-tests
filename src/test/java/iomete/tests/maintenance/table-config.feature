@@ -27,7 +27,7 @@ Feature: Maintenance, an admin overrides the catalog's maintenance settings for 
       """
       function() {
         karate.call('classpath:iomete/helpers/query/run-query-v2.feature',
-                    { domain: domain, computeName: computeName, statement: 'DROP TABLE IF EXISTS ' + qualified });
+                    { domain: domain, computeName: computeName, statement: 'DROP TABLE IF EXISTS ' + qualified + ' PURGE' });
       }
       """
 

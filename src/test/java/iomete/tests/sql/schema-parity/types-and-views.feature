@@ -39,7 +39,7 @@ Feature: SQL schema parity — column types, comments, partitions and views matc
     * def full = catalogName + '.' + db
     # DROP DATABASE ... CASCADE leaves the tables behind in this catalog (setup/ddl-db.feature),
     # so the view and the table go first
-    * configure afterScenario = function(){ runQuery('DROP VIEW IF EXISTS ' + full + '.typed_view'); runQuery('DROP TABLE IF EXISTS ' + full + '.typed'); runQuery('DROP DATABASE IF EXISTS ' + full) }
+    * configure afterScenario = function(){ runQuery('DROP VIEW IF EXISTS ' + full + '.typed_view'); runQuery('DROP TABLE IF EXISTS ' + full + '.typed PURGE'); runQuery('DROP DATABASE IF EXISTS ' + full) }
     * runQuery('CREATE DATABASE IF NOT EXISTS ' + full)
     * runQuery("CREATE TABLE IF NOT EXISTS " + full + ".typed (id BIGINT COMMENT 'order id', qty INT, price DECIMAL(10,2), ratio FLOAT, score DOUBLE, flag BOOLEAN, note STRING, payload BINARY, day DATE, created_at TIMESTAMP, created_ntz TIMESTAMP_NTZ, tags ARRAY<STRING>, attrs MAP<STRING, INT>, address STRUCT<city: STRING COMMENT 'city name', zip: INT>) COMMENT 'typed table' PARTITIONED BY (days(created_at), bucket(4, id))")
     * runQuery('CREATE OR REPLACE VIEW ' + full + '.typed_view AS SELECT id, qty, address FROM ' + full + '.typed')
@@ -143,7 +143,7 @@ Feature: SQL schema parity — column types, comments, partitions and views matc
     * def db = namespace
     * def full = catalogName + '.' + db
     * def secretValue = 'karate-secret-' + runId
-    * configure afterScenario = function(){ runQuery('DROP TABLE IF EXISTS ' + full + '.parity_props') }
+    * configure afterScenario = function(){ runQuery('DROP TABLE IF EXISTS ' + full + '.parity_props PURGE') }
     * runQuery("CREATE TABLE IF NOT EXISTS " + full + ".parity_props (id INT) TBLPROPERTIES ('karate.secret.key' = '" + secretValue + "', 'karate.note' = 'visible')")
     * configure retry = { count: 10, interval: 3000 }
 

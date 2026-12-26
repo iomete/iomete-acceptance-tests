@@ -23,8 +23,8 @@ Feature: Make sure the domain the suite runs in exists and has a namespace.
     # a domain that doesn't exist answers 400 BAD_INPUT here, not 404
     Then assert responseStatus == 200 || responseStatus == 400 || responseStatus == 404
 
-    # a domain named by IOMETE_DOMAIN is never created, so a typo cannot leave one behind
-    * if (responseStatus != 200 && karate.get('mustExist', false)) karate.fail('domain ' + domainId + ' does not exist: IOMETE_DOMAIN must name an existing domain')
+    # a named or built-in domain is never created, so a typo cannot leave one behind
+    * if (responseStatus != 200 && karate.get('mustExist', false)) karate.fail('domain ' + domainId + ' does not exist and this run does not create it (IOMETE_DOMAIN, or the built-in default domain)')
     * if (responseStatus != 200) karate.call('classpath:iomete/helpers/domain/create-domain.feature', { domainId: domainId })
 
     # the platform caches a user's domains for a few seconds, so a new domain answers 403 at first

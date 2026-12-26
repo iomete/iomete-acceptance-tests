@@ -39,7 +39,7 @@ Feature: Data access audit — reading a table shows up in the admin audit log
     * def run = function(statement) { karate.call(queryFeature, { domain: domain, computeName: compute.computeName, statement: statement }) }
     * def probe = 'audit_probe_' + (Java.type('java.util.UUID').randomUUID() + '').replace(/-/g, '').substring(0, 12)
     * def probeTable = data.database + '.' + probe
-    * configure afterScenario = function() { run('DROP TABLE IF EXISTS ' + probeTable) }
+    * configure afterScenario = function() { run('DROP TABLE IF EXISTS ' + probeTable + ' PURGE') }
     * run('CREATE TABLE ' + probeTable + ' (x INT)')
     * run('SELECT count(*) FROM ' + probeTable)
 

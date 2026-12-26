@@ -4,10 +4,10 @@ Feature: Register the suite's own small node types (plumbing).
   environment's namespace quota. Registered once per run, shared and never deleted:
     karate.callSingle('classpath:iomete/helpers/compute/ensure-node-types.feature')
 
-  CPU is a request only (the platform sets no CPU limit on Spark pods): it gates
-  scheduling and throttles nothing, and measured usage stays well under half of 750m,
-  so a driver+executor pair fits small planes where 1500m each could not schedule.
-  Memory is request=limit and sizes the JVM heap, so it stays where it is.
+  Spark compute drivers and executors default to 750m CPU each. Measured usage stays
+  well below half of 750m, and the pair fits small planes where 1500m each could
+  not schedule. Memory sizes the JVM heap.
+  Doris has separate node types because it checks both CPU and memory at creation and start.
 
   Scenario: register the missing ones, update the ones whose sizes drifted
     # memory in MB, cpu in millicores; nodeTypeCpu/nodeTypeMemory override them for a small target
@@ -25,6 +25,16 @@ Feature: Register the suite's own small node types (plumbing).
         { name: 'karate-jupyter', description: 'iomete-api-testing-suite: Jupyter containers', memory: 1024, cpu: 500, spot: false, components: ['DRIVER'] }
       ]
       """
+
+    # Doris enforces these minimums even on targets that shrink the Spark node types.
+    * def dorisTypes =
+      """
+      [
+        { name: 'karate-doris-fe', description: 'iomete-api-testing-suite: Doris frontends', memory: 4096, cpu: 500, spot: false, components: ['DRIVER'] },
+        { name: 'karate-doris-be', description: 'iomete-api-testing-suite: Doris backends', memory: 8192, cpu: 1000, spot: false, components: ['EXECUTOR'] }
+      ]
+      """
+    * def wanted = dorisComputesEnabled ? wanted.concat(dorisTypes) : wanted
 
     Given url baseUrl
     And path 'api/v1/admin/node-types'

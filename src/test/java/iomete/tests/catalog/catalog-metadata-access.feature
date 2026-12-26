@@ -30,16 +30,8 @@ Feature: Data catalog metadata, the full table listing answers members of the do
     * def memberUser = 'karate-meta-member-' + runId
     * def outsiderUser = 'karate-meta-outsider-' + runId
 
-    Given path 'api/v1/admin/domains'
-    When method get
-    Then status 200
-    * def domainRecord = response.find(d => d.name == domain)
-    * match domainRecord == '#notnull'
-    * def membersPath = 'api/v1/admin/domains/' + domainRecord.id + '/members'
-
-    # teardown: the member's domain grant (deleting a user leaves it behind), then the membership
-    # (deleting it needs the membership id), then both users. Every step runs, and one failure
-    # fails the run.
+    # teardown: the member's domain grant (deleting a user leaves it behind), then the membership,
+    # then both users. Every step runs, and one failure fails the run.
     * configure afterScenario =
       """
       function() {
@@ -47,14 +39,7 @@ Feature: Data catalog metadata, the full table listing answers members of the do
         var errors = [];
         var step = function(label, fn) { try { fn(); } catch (e) { errors.push(label + ': ' + e); } };
         step('grant', function() { karate.call('classpath:iomete/helpers/user/revoke-bundle-grants.feature', { username: memberUser, domainRoot: true }); });
-        step('membership', function() {
-          var list = karate.http(baseUrl + '/' + membersPath + '?size=100').headers(adminHeaders).get();
-          if (list.status != 200) throw 'listing domain members failed: HTTP ' + list.status;
-          list.body.items.filter(function(m) { return m.identity.value == memberUser; }).forEach(function(m) {
-            var res = karate.http(baseUrl + '/' + membersPath + '/' + m.id).headers(adminHeaders).delete();
-            if (res.status != 204 && res.status != 404) throw 'HTTP ' + res.status;
-          });
-        });
+        step('membership', function() { karate.call('classpath:iomete/helpers/domain/remove-domain-member.feature', { username: memberUser }); });
         [memberUser, outsiderUser].forEach(function(u) {
           step('user ' + u, function() { karate.call('classpath:iomete/helpers/user/delete-user.feature', { username: u }); });
         });

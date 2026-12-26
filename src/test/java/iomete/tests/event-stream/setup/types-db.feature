@@ -18,7 +18,7 @@ Feature: Reset the Event Stream test database — invoked once per run via karat
     # Same one-by-one drop as tests/sql/setup/ddl-db.feature: DROP DATABASE ... CASCADE reports
     # COMPLETED but leaves the member tables behind in this catalog.
     * def existing = run('SHOW TABLES IN ' + database)
-    * def dropEach = function(rows){ for (var i = 1; i < rows.length; i += 3) run('DROP TABLE IF EXISTS ' + database + '.' + rows[i]) }
+    * def dropEach = function(rows){ for (var i = 1; i < rows.length; i += 3) run('DROP TABLE IF EXISTS ' + database + '.' + rows[i] + ' PURGE') }
     * dropEach(existing.values || [])
 
     # Primitives and date/time.

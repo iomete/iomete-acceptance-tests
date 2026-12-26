@@ -9,6 +9,8 @@ Feature: Recently viewed items stay isolated per domain
     * def recentPath = 'api/v1/domains/' + domain + '/dashboard/recently-viewed'
 
   Scenario: the same user sees isolated lists across the two domains it belongs to
+    * if (!adminManagedDomainsAllowed) karate.log('private domains are on without dev mode, so no admin-managed domain can be created, skipping')
+    * if (!adminManagedDomainsAllowed) karate.abort()
     # a second domain of the scenario's own where domains can be deleted, named per attempt since
     # a deleted id stays reserved; older platforms share a fixed one
     * def domainB = domainOwnedByRun ? 'karate-rv-' + runId + '-' + java.lang.Long.toString(java.lang.System.currentTimeMillis(), 36) : 'karate-secondary'

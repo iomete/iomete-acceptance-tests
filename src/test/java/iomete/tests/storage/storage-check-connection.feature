@@ -18,7 +18,8 @@ Feature: Storage configs — the connection check really reaches an S3 bucket
   Only a domain owner may run the check (a platform admin is not enough), so the run's user is
   made an owner of the suite's domain first. Like the domain itself, that is shared and never
   undone. Where ownership lives on the domain's bundle instead, the check still answers 403, and
-  the scenario fails saying so.
+  the scenario fails saying so. Where the suite picked the built-in `default` domain, that owner
+  would stay on the install's own domain, so the scenario needs IOMETE_ALLOW_PLATFORM_CHANGES=true.
 
   Not tested here (covered by iom-cluster's own tests): saving, editing and listing configs,
   which never contact S3, and the permission errors.
@@ -32,6 +33,8 @@ Feature: Storage configs — the connection check really reaches an S3 bucket
     * if (missing.length) karate.log('no test bucket configured, missing:', missing.join(', '), '- skipping')
     * if (missing.length) karate.abort()
 
+    # the added owner is never removed, so ask before changing a domain the user did not pick
+    * if (domain == 'default' && !domainGiven && !platformChangesAllowed()) karate.abort()
     * karate.call('classpath:iomete/helpers/domain/ensure-domain-owner.feature', { domain: domain })
 
     # Each run works under its own folder of the bucket. The endpoint is custom and path-style, so the

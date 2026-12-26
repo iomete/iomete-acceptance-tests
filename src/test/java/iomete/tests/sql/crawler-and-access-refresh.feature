@@ -21,16 +21,18 @@ Feature: SQL — the crawler registers an Iceberg table from storage, and a comp
 
   Scenario: an Iceberg table this run wrote is registered from its storage folder and answers the same rows
     # scenario-owned, named per run like everything else, and both dropped here: the registered
-    # copy shares the source's data files, so neither is left to cleanup-run
+    # copy shares the source's data files, so neither is left to cleanup-run and only the
+    # source is purged
     * def sourceTable = 'karate_crawler_src_' + runId
     * def registeredTable = 'karate_crawler_registered_' + runId
     * def source = database + '.' + sourceTable
     * def registered = database + '.' + registeredTable
     * def drop = function(table){ karate.call('classpath:iomete/helpers/query/run-query-v2.feature', { domain: domain, computeName: computeName, statement: 'DROP TABLE IF EXISTS ' + table }) }
-    * configure afterScenario = function(){ drop(registered); drop(source) }
+    * configure afterScenario = function(){ drop(registered); drop(source + ' PURGE') }
 
-    * runQuery('CREATE OR REPLACE TABLE ' + source + ' (id INT, label STRING)')
-    * runQuery("INSERT INTO " + source + " VALUES (1, 'a'), (2, 'b'), (3, 'c')")
+    # Commit the rows with the table. Separate CREATE and INSERT metadata files can tie
+    # on the storage timestamp, so the crawler can pick the empty table.
+    * runQuery("CREATE OR REPLACE TABLE " + source + " AS SELECT * FROM VALUES (1, 'a'), (2, 'b'), (3, 'c') AS t(id, label)")
     # a test-one repeat keeps the run id, so the registered name can still be taken
     * runQuery('DROP TABLE IF EXISTS ' + registered)
 

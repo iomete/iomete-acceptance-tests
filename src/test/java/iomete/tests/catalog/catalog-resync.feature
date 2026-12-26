@@ -55,7 +55,7 @@ Feature: Data catalog, a second sync picks up what changed in Spark since the fi
 
     # change both in Spark, then sync again with the run's own sync job
     * match runQuery('ALTER TABLE ' + indexed.catalogName + '.' + database + '.' + evolvedTable + " ADD COLUMN note STRING COMMENT '" + note + "'").status == 'COMPLETED'
-    * match runQuery('DROP TABLE ' + indexed.catalogName + '.' + database + '.' + droppedTable).status == 'COMPLETED'
+    * match runQuery('DROP TABLE ' + indexed.catalogName + '.' + database + '.' + droppedTable + ' PURGE').status == 'COMPLETED'
     * karate.call('classpath:iomete/helpers/job/run-catalog-sync.feature', { name: fixtures.catalogSyncJob })
 
     # Every run's sync walks every database on the target, this run's too, and iom-catalog marks

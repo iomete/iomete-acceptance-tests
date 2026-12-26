@@ -28,16 +28,10 @@ Feature: Admin catalog API with a private domain's catalog, which it treats as m
     * if (!privateDomainsOn) karate.abort()
 
     * def catalogsPath = 'api/v1/admin/spark/settings/catalogs'
-    # storage differs per environment, so the location is derived from the built-in catalog
-    Given path catalogsPath
-    When method get
-    Then status 200
-    * def builtIn = response.items.find(c => c.name == 'spark_catalog')
-    * match builtIn == '#notnull'
     # per attempt: a deleted domain keeps its id reserved, and a retry runs under the same run id
     * def suffix = java.lang.Long.toString(java.lang.System.currentTimeMillis(), 36)
     * def privateDomain = 'karate-priv-' + runId + '-' + suffix
-    * def ownerUser = 'karate-priv-owner-' + runId
+    * def ownerUser = 'karate-priv-owner-' + runId + '-' + suffix
     * def domainSettingsPath = 'api/v1/domains/' + privateDomain + '/spark/settings'
     * def catalogBody =
       """
@@ -45,7 +39,7 @@ Feature: Admin catalog API with a private domain's catalog, which it treats as m
         return {
           name: name,
           description: 'managed by iomete/tests/catalog/private-domain-admin-catalogs.feature',
-          lakehouseDir: builtIn.lakehouseDir.replace(/\/+$/, '') + '/' + name,
+          lakehouseDir: privateCatalogDir(name),
           catalogType: { type: 'iceberg', subtype: 'rest', classification: 'internal' },
           credentials: { accessKey: 'karate-placeholder-access-key', secretKey: 'karate-placeholder-secret-key' }
         };

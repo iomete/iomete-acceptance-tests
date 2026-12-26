@@ -1,4 +1,4 @@
-@lock=api
+@lock=namespace
 Feature: Private domain namespaces, held by one domain and kept while in use
 
   A private domain cannot take a namespace another domain holds, nor the data plane's release
@@ -28,9 +28,10 @@ Feature: Private domain namespaces, held by one domain and kept while in use
     * def isRelease = function(n) { return n.namespace == releaseNamespace && (n.dataPlane || 'default') == 'default' }
 
     # per attempt: a deleted domain keeps its id reserved, and a retry runs under the same run id
-    * def suffix = java.lang.Long.toString(java.lang.System.currentTimeMillis(), 36)
+    # ends in `n`, so a feature in the `api` lane that starts in the same millisecond gets another name
+    * def suffix = java.lang.Long.toString(java.lang.System.currentTimeMillis(), 36) + 'n'
     * def privateDomain = 'karate-priv-' + runId + '-' + suffix
-    * def ownerUser = 'karate-priv-owner-' + runId
+    * def ownerUser = 'karate-priv-owner-' + runId + '-' + suffix
     # cleanup-run-domain sweeps a cancelled run's karate-ns-<run id>-* domains
     * def adminDomain = 'karate-ns-' + runId + '-' + suffix
     # what a scenario made, every assignment included (a wrongly accepted one too), removed in reverse
@@ -122,7 +123,7 @@ Feature: Private domain namespaces, held by one domain and kept while in use
     Then status 409
     And match response == conflict('Domain ' + privateDomain + ' is private and cannot share namespaces, but namespace ' + held.namespace + ' on data plane ' + heldPlane + ' is already assigned to another domain.')
 
-  Scenario: a private domain never gets the release namespace, while an admin-managed domain still does
+  Scenario: a private domain never gets the release namespace
     The release namespace holds the platform's own secrets. The refusal arrived after 4.0.3, so
     the scenario skips below 4.1.0, the next planned release; builds from main run it.
 
@@ -131,8 +132,6 @@ Feature: Private domain namespaces, held by one domain and kept while in use
     * def priv = call read('classpath:iomete/helpers/domain/create-private-domain.feature') { domainId: '#(privateDomain)', owner: '#(ownerUser)' }
     * eval made.ownerHeaders = priv.ownerHeaders
     * configure headers = adminHeaders
-    * eval made.adminDomain = true
-    * def adminCreated = call read('classpath:iomete/helpers/domain/create-domain.feature') { domainId: '#(adminDomain)', owner: null }
 
     Given path 'api/v3/domains', privateDomain, 'namespaces'
     And request { namespace: '#(releaseNamespace)', dataPlane: 'default' }
@@ -141,6 +140,16 @@ Feature: Private domain namespaces, held by one domain and kept while in use
     Then status 400
     * def refusal = 'Namespace ' + releaseNamespace + " is the platform's release namespace and cannot be assigned to private domain " + privateDomain + '.'
     And match response == { errorMessage: '#(refusal)', errorCode: 'BAD_INPUT', status: 400 }
+
+  Scenario: an admin-managed domain still gets the release namespace
+    The refusal above is for private domains only.
+
+    * if (!platformAtLeast('4.1.0')) karate.log('platform ' + platformVersion + ' predates the release namespace refusal, skipping')
+    * if (!platformAtLeast('4.1.0')) karate.abort()
+    * if (!adminManagedDomainsAllowed) karate.log('private domains are on without dev mode, so no admin-managed domain can be created, skipping')
+    * if (!adminManagedDomainsAllowed) karate.abort()
+    * eval made.adminDomain = true
+    * def adminCreated = call read('classpath:iomete/helpers/domain/create-domain.feature') { domainId: '#(adminDomain)', owner: null }
 
     Given path 'api/v3/domains', adminDomain, 'namespaces'
     And request { namespace: '#(releaseNamespace)', dataPlane: 'default' }
@@ -195,14 +204,21 @@ Feature: Private domain namespaces, held by one domain and kept while in use
     Then status 409
     And match response == conflict('Resource conflict error!')
 
-    * eval made.adminDomain = true
-    * def adminCreated = call read('classpath:iomete/helpers/domain/create-domain.feature') { domainId: '#(adminDomain)', owner: null }
-    Given path 'api/v3/domains', adminDomain, 'namespaces'
-    And request { namespace: '#(namespace)', dataPlane: 'default' }
-    When method post
-    * if (responseStatus == 200) recordAssigned(adminDomain, namespace, 'default')
-    Then status 409
-    And match response == conflict('Namespace ' + namespace + ' on data plane default belongs to a private domain and cannot be shared with domain ' + adminDomain + '.')
+    # no other domain can share it, checked where the run can create one
+    * def shareWithAdminDomain =
+      """
+      function() {
+        made.adminDomain = true;
+        karate.call('classpath:iomete/helpers/domain/create-domain.feature', { domainId: adminDomain, owner: null });
+        var res = karate.http(baseUrl + '/api/v3/domains/' + adminDomain + '/namespaces').headers(adminHeaders).post({ namespace: namespace, dataPlane: 'default' });
+        if (res.status == 200) recordAssigned(adminDomain, namespace, 'default');
+        return res.body;
+      }
+      """
+    * def sharingRefusal = conflict('Namespace ' + namespace + ' on data plane default belongs to a private domain and cannot be shared with domain ' + adminDomain + '.')
+    * def shared = adminManagedDomainsAllowed ? shareWithAdminDomain() : sharingRefusal
+    * url baseUrl
+    * match shared == sharingRefusal
 
     # the owner defines a job there and never runs it
     * def picked = call read('classpath:iomete/helpers/compute/pick-node-types.feature') { preferredDriver: 'karate-xs', preferredExecutor: 'karate-xs' }
@@ -275,9 +291,9 @@ Feature: Private domain namespaces, held by one domain and kept while in use
     Then status 200
     * eval made.assigned = made.assigned.filter(a => !(a.domain == privateDomain && a.namespace == namespace))
 
-    # released for real: another domain may take it again
+    # released for real: another domain, the run's own, may take it again
     Given path 'api/v2/admin/namespaces'
-    And param assignableTo = adminDomain
+    And param assignableTo = domain
     When method get
     Then status 200
     And match response contains { namespace: '#(namespace)', dataPlane: 'default' }

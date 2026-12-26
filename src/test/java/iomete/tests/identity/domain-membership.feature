@@ -14,25 +14,19 @@ Feature: Identity, an admin adds a user to a domain and removes them again
     Given path 'api/v1/admin/domains'
     When method get
     Then status 200
-    * def domainRecord = response.find(d => d.name == domain)
+    * def domainRecord = response.find(d => d.id == domain)
     * match domainRecord == '#notnull'
     * def membersPath = 'api/v1/admin/domains/' + domainRecord.id + '/members'
 
     # teardown, registered before the user exists so a failed setup still cleans up. It removes
-    # the membership if the scenario left it (deleting needs the membership id, not the
-    # username) and fails on any unexpected status, then always attempts the user delete.
+    # the membership if the scenario left it and fails on any unexpected status, then always
+    # attempts the user delete.
     * configure afterScenario =
       """
       function() {
         karate.configure('headers', adminHeaders);
         try {
-          var list = karate.http(baseUrl + '/' + membersPath + '?size=100').headers(adminHeaders).get();
-          if (list.status != 200) throw 'listing domain members failed: HTTP ' + list.status;
-          var left = list.body.items.filter(function(m) { return m.identity.value == username; });
-          for (var i = 0; i < left.length; i++) {
-            var res = karate.http(baseUrl + '/' + membersPath + '/' + left[i].id).headers(adminHeaders).delete();
-            if (res.status != 204 && res.status != 404) throw 'removing domain member failed: HTTP ' + res.status;
-          }
+          karate.call('classpath:iomete/helpers/domain/remove-domain-member.feature', { username: username });
         } finally {
           karate.call('classpath:iomete/helpers/user/delete-user.feature', { username: username });
         }
@@ -49,6 +43,8 @@ Feature: Identity, an admin adds a user to a domain and removes them again
     Then status 204
 
     Given path membersPath
+    # searched by name: the default domain can hold more members than a page
+    And param searchText = username
     And param size = 100
     When method get
     Then status 200
@@ -60,6 +56,8 @@ Feature: Identity, an admin adds a user to a domain and removes them again
     Then status 204
 
     Given path membersPath
+    # searched by name: the default domain can hold more members than a page
+    And param searchText = username
     And param size = 100
     When method get
     Then status 200

@@ -50,8 +50,8 @@ Feature: Private domain catalog reads, a member reads the domain's catalogs and 
     * def suffix = java.lang.Long.toString(java.lang.System.currentTimeMillis(), 36)
     * def privateDomain = 'karate-priv-' + runId + '-' + suffix
     * def catalogName = 'karate_priv_' + runId + '_' + suffix
-    * def ownerUser = 'karate-priv-owner-' + runId
-    * def memberUser = 'karate-priv-member-' + runId
+    * def ownerUser = 'karate-priv-owner-' + runId + '-' + suffix
+    * def memberUser = 'karate-priv-member-' + runId + '-' + suffix
     * def settingsPath = 'api/v1/domains/' + privateDomain + '/spark/settings'
     * def browserPath = 'api/v1/domains/' + privateDomain + '/s3-browser/spark_catalog'
     * def ownerHeaders = null
@@ -91,7 +91,7 @@ Feature: Private domain catalog reads, a member reads the domain's catalogs and 
 
     # the owner creates the domain's catalog and adds the member
     * configure headers = ownerHeaders
-    * def catalogDir = builtInDir.replace(/\/+$/, '') + '/' + catalogName
+    * def catalogDir = privateCatalogDir(catalogName)
     * def catalogRequest =
       """
       {

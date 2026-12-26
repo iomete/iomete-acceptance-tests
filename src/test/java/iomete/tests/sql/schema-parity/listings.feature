@@ -41,13 +41,13 @@ Feature: SQL schema parity — V1 and V2 list the same namespaces and tables
     * def fullNew = catalogName + '.' + dbNew
     # DROP DATABASE ... CASCADE leaves the tables behind in this catalog (setup/ddl-db.feature),
     # so the view and the tables go first
-    * configure afterScenario = function(){ runQuery('DROP VIEW IF EXISTS ' + full + '.big_orders'); runQuery('DROP TABLE IF EXISTS ' + full + '.orders'); runQuery('DROP TABLE IF EXISTS ' + full + '.customers'); runQuery('DROP TABLE IF EXISTS ' + full + '.late'); runQuery('DROP DATABASE IF EXISTS ' + full); runQuery('DROP TABLE IF EXISTS ' + fullNew + '.fresh'); runQuery('DROP DATABASE IF EXISTS ' + fullNew) }
+    * configure afterScenario = function(){ runQuery('DROP VIEW IF EXISTS ' + full + '.big_orders'); runQuery('DROP TABLE IF EXISTS ' + full + '.orders PURGE'); runQuery('DROP TABLE IF EXISTS ' + full + '.customers PURGE'); runQuery('DROP TABLE IF EXISTS ' + full + '.late PURGE'); runQuery('DROP DATABASE IF EXISTS ' + full); runQuery('DROP TABLE IF EXISTS ' + fullNew + '.fresh PURGE'); runQuery('DROP DATABASE IF EXISTS ' + fullNew) }
     * runQuery('CREATE DATABASE IF NOT EXISTS ' + full)
     # a cancelled run never reached afterScenario, so its `late` table would join the listing below
-    * runQuery('DROP TABLE IF EXISTS ' + full + '.late')
+    * runQuery('DROP TABLE IF EXISTS ' + full + '.late PURGE')
     # and its step 4 database: left in place, step 1 would cache it and step 4 would find it
     # whether forceRefresh works or not
-    * runQuery('DROP TABLE IF EXISTS ' + fullNew + '.fresh')
+    * runQuery('DROP TABLE IF EXISTS ' + fullNew + '.fresh PURGE')
     * runQuery('DROP DATABASE IF EXISTS ' + fullNew)
     * runQuery('CREATE TABLE IF NOT EXISTS ' + full + '.orders (id INT, amount DOUBLE)')
     * runQuery('CREATE TABLE IF NOT EXISTS ' + full + '.customers (id INT, name STRING)')

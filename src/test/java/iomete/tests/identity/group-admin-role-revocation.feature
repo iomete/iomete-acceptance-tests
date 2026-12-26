@@ -47,7 +47,7 @@ Feature: Identity, an admin role granted to a group reaches its members, and rem
     Given path 'api/v1/admin/domains'
     When method get
     Then status 200
-    * def domainRecord = response.find(d => d.name == domain)
+    * def domainRecord = response.find(d => d.id == domain)
     * match domainRecord == '#notnull'
     * def probePath = 'api/v1/admin/domains/' + domainRecord.id + '/members'
 

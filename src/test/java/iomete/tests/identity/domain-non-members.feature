@@ -4,7 +4,8 @@ Feature: Domain non-members are refused, and members see who owns a private doma
   A user who is not a member of a domain reads none of it, private or admin-managed, and a private
   domain is missing from their domain lists. A member of a private domain sees its private mark,
   and its owners see they own it. Skips before 4.1.0 and where private domains are switched off
-  and IOMETE_PRIVATE_DOMAINS_SET_FLAG is not true.
+  and IOMETE_PRIVATE_DOMAINS_SET_FLAG is not true. The admin-managed half needs an install that
+  lets the run create such a domain (adminManagedDomainsAllowed); the private half runs without it.
 
   Background:
     * url baseUrl
@@ -21,9 +22,9 @@ Feature: Domain non-members are refused, and members see who owns a private doma
     * def suffix = java.lang.Long.toString(java.lang.System.currentTimeMillis(), 36)
     * def privateDomain = 'karate-priv-' + runId + '-' + suffix
     * def managedDomain = 'karate-am-' + runId + '-' + suffix
-    * def ownerUser = 'karate-priv-owner-' + runId
-    * def memberUser = 'karate-priv-member-' + runId
-    * def plainUser = 'karate-priv-plain-' + runId
+    * def ownerUser = 'karate-priv-owner-' + runId + '-' + suffix
+    * def memberUser = 'karate-priv-member-' + runId + '-' + suffix
+    * def plainUser = 'karate-priv-plain-' + runId + '-' + suffix
 
     # teardown: the private domain with its users (delete-private-domain.feature), then the
     # admin-managed domain. Every step runs, and one failure fails the run
@@ -44,7 +45,7 @@ Feature: Domain non-members are refused, and members see who owns a private doma
 
     * def priv = call read('classpath:iomete/helpers/domain/create-private-domain.feature') { domainId: '#(privateDomain)', owner: '#(ownerUser)' }
     * def ownerHeaders = priv.ownerHeaders
-    * call read('classpath:iomete/helpers/domain/create-domain.feature') { domainId: '#(managedDomain)' }
+    * if (adminManagedDomainsAllowed) karate.call('classpath:iomete/helpers/domain/create-domain.feature', { domainId: managedDomain })
     # signed in with a new user's temporary password, so each is created afresh
     * def signIn =
       """
@@ -99,7 +100,7 @@ Feature: Domain non-members are refused, and members see who owns a private doma
       ])
       """
     * call read('classpath:iomete/helpers/domain/check-domain-access.feature') { domainId: '#(privateDomain)', side: 'private', personas: '#([plain])', calls: '#(calls)' }
-    * call read('classpath:iomete/helpers/domain/check-domain-access.feature') { domainId: '#(managedDomain)', side: 'managed', personas: '#([plain])', calls: '#(calls)' }
+    * if (adminManagedDomainsAllowed) karate.call('classpath:iomete/helpers/domain/check-domain-access.feature', { domainId: managedDomain, side: 'managed', personas: [plain], calls: calls })
 
   Scenario: a private domain is missing from a non-member's domain lists
     Both lists, the user's and the admin route any signed-in user may call, keep the admin-managed
@@ -110,14 +111,14 @@ Feature: Domain non-members are refused, and members see who owns a private doma
     When method get
     Then status 200
     * def ids = response.map(d => d.id)
-    * match ids contains managedDomain
+    * assert !adminManagedDomainsAllowed || ids.includes(managedDomain)
     * match ids !contains privateDomain
 
     Given path 'api/v1/admin/domains'
     When method get
     Then status 200
     * def ids = response.map(d => d.id)
-    * match ids contains managedDomain
+    * assert !adminManagedDomainsAllowed || ids.includes(managedDomain)
     * match ids !contains privateDomain
 
   Scenario: a non-member gets no default role in an admin-managed domain
@@ -125,6 +126,8 @@ Feature: Domain non-members are refused, and members see who owns a private doma
     for a non-member are none, where before they were the default role. This changes what users
     outside an admin-managed domain could do there.
 
+    * if (!adminManagedDomainsAllowed) karate.log('private domains are on without dev mode, so no admin-managed domain can be created, skipping')
+    * if (!adminManagedDomainsAllowed) karate.abort()
     * configure headers = adminHeaders
     # the admin's domain list is cached, so a domain created a moment ago can answer 403 for a few seconds
     * configure retry = { count: 15, interval: 2000 }

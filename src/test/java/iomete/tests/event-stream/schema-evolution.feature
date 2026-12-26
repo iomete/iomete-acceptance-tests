@@ -41,7 +41,7 @@ Feature: Event Stream — a column added to a live table is picked up
   Scenario: an event sent before the column existed keeps its row, and one sent after fills it
     # Dropped even on failure, so no half-altered table is left behind.
     * def table = db + '.evolving_' + runId
-    * configure afterScenario = function(){ runQuery('DROP TABLE IF EXISTS ' + table) }
+    * configure afterScenario = function(){ runQuery('DROP TABLE IF EXISTS ' + table + ' PURGE') }
     * runQuery('CREATE TABLE ' + table + ' (id int, name string) USING iceberg')
 
     * send(table, [{ id: 1, name: 'before' }])
