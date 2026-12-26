@@ -19,5 +19,5 @@ Feature: Reset the DML test database — invoked once per run via karate.callSin
     # SHOW TABLES returns rows flattened as [namespace, tableName, isTemporary, ...];
     # the table name is every 3rd value starting at index 1.
     * def existing = run('SHOW TABLES IN ' + database)
-    * def dropEach = function(rows){ for (var i = 1; i < rows.length; i += 3) run('DROP TABLE IF EXISTS ' + database + '.' + rows[i]) }
+    * def dropEach = function(rows){ for (var i = 1; i < rows.length; i += 3) run('DROP TABLE IF EXISTS ' + database + '.' + rows[i] + ' PURGE') }
     * dropEach(existing.values || [])

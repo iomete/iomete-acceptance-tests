@@ -54,6 +54,65 @@ Feature: Docker settings, a registry becomes a pull secret and a tag alias decid
     And match response.username == 'karate-user-2'
 
 
+  Scenario: one registry writes its pull secret to several namespaces and follows changes to the list
+    A save answers with the namespaces it could not write to, so an empty list means every pull
+    secret landed. It needs three namespaces on the local data plane and skips where there are
+    fewer, as on an install with only its release namespace.
+
+    * if (!platformAtLeast('4.2.0')) { karate.log('platform ' + platformVersion + ' predates registries with several namespaces, skipping'); karate.abort() }
+    # a registry is platform-wide, so it runs only where the install allows that
+    * if (!platformChangesAllowed()) karate.abort()
+
+    # iom-cluster lists the local plane's configured namespaces, then its own release namespace
+    Given path 'api/v1/admin/namespaces'
+    When method get
+    Then status 200
+    * def local = response.filter((n, i) => response.indexOf(n) == i)
+    * if (local.length < 3) { karate.log('only ' + local.length + ' namespace(s) on the local data plane, three are needed, skipping'); karate.abort() }
+    * def asInput = function(names) { return names.map(function(n) { return { namespace: n } }) }
+    * def onLocalPlane = function(names) { return names.map(function(n) { return { namespace: n, dataPlane: 'default' } }) }
+    * def created = ([local[0], local[1]])
+    * def updated = ([local[1], local[2]])
+    * def createdTargets = onLocalPlane(created)
+    * def updatedTargets = onLocalPlane(updated)
+
+    * def registryName = 'karate-reg-ns-' + runId
+    * configure afterScenario =
+      """
+      function() {
+        karate.call('classpath:iomete/helpers/docker/delete-registry.feature', { name: registryName });
+      }
+      """
+    * def cleared = call read('classpath:iomete/helpers/docker/delete-registry.feature') { name: '#(registryName)' }
+
+    # the host is never contacted, so a placeholder serves
+    Given path registriesPath
+    And request { name: '#(registryName)', host: 'karate-registry.invalid', username: 'karate-user-1', password: 'karate-password-1', namespaces: '#(asInput(created))' }
+    When method post
+    Then status 200
+    And match response.failedNamespaces == []
+    * def registryId = response.id
+
+    Given path registriesPath, registryId
+    When method get
+    Then status 200
+    And match response.namespaces contains only createdTargets
+    And match response.username == 'karate-user-1'
+
+    # adds the third namespace and drops the first, whose pull secret is deleted
+    Given path registriesPath, registryId
+    And request { host: 'karate-registry.invalid', username: 'karate-user-2', password: 'karate-password-2', namespaces: '#(asInput(updated))' }
+    When method put
+    Then status 200
+    And match response.failedNamespaces == []
+
+    Given path registriesPath, registryId
+    When method get
+    Then status 200
+    And match response.namespaces contains only updatedTargets
+    And match response.username == 'karate-user-2'
+
+
   Scenario: a job whose image names a tag alias runs the image the alias points at
     * def alias = 'k' + runId
     * assert alias.length <= 24
@@ -63,10 +122,12 @@ Feature: Docker settings, a registry becomes a pull secret and a tag alias decid
     And param appType = 'python'
     When method get
     Then status 200
-    * def tags = response.map(v => ('' + (v.image || v.name || v)).split(':').pop()).filter(t => t != '3.5.7-latest')
+    # keep each version's full image: the platform's own registry is where that version is sure to be
+    * def images = response.map(v => '' + (v.image || v.name || v)).filter(i => i.split(':').pop() != '3.5.7-latest')
     # with only the default published, the run could not tell an alias from no alias
-    * if (tags.length == 0) { karate.log('skipping: no Spark version besides the default is published on', baseUrl); karate.abort() }
-    * def aliasedTag = tags[0]
+    * if (images.length == 0) { karate.log('skipping: no Spark version besides the default is published on', baseUrl); karate.abort() }
+    * def aliasedTag = images[0].split(':').pop()
+    * def aliasedRepo = images[0].substring(0, images[0].lastIndexOf(':'))
     * karate.log('tag alias', alias, '->', aliasedTag)
     * def jobName = 'karate-tag-alias-' + runId
     * configure afterScenario =
@@ -94,7 +155,7 @@ Feature: Docker settings, a registry becomes a pull secret and a tag alias decid
     Then status 200
 
     # the image names the alias, not the tag; iom-cluster resolves it when the run is built
-    * def job = karate.call('classpath:iomete/helpers/job/create-job.feature', { name: jobName, sparkVersion: '${' + alias + '}' })
+    * def job = karate.call('classpath:iomete/helpers/job/create-job.feature', { name: jobName, jobImage: aliasedRepo + ':${' + alias + '}' })
     * def result = karate.call('classpath:iomete/helpers/job/run-job.feature', { jobId: job.jobId })
     * if (result.run.driverStatus != 'COMPLETED') karate.log('run did not complete:', result.run)
     And match result.run.driverStatus == 'COMPLETED'

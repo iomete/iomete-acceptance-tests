@@ -28,12 +28,6 @@ Feature: Private domain catalogs, the domain's owners create, test and delete th
     * if (!privateDomainsOn) karate.log(flagOffReason, '- skipping')
     * if (!privateDomainsOn) karate.abort()
 
-    # storage differs per environment, so the location is derived from the built-in catalog
-    Given path 'api/v1/admin/spark/settings/catalogs'
-    When method get
-    Then status 200
-    * def builtIn = response.items.find(c => c.name == 'spark_catalog')
-    * match builtIn == '#notnull'
     # per attempt: a deleted domain keeps its id reserved, and a retry runs under the same run id
     * def suffix = java.lang.Long.toString(java.lang.System.currentTimeMillis(), 36)
     * def catalogName = 'karate_priv_' + runId + '_' + suffix
@@ -44,7 +38,7 @@ Feature: Private domain catalogs, the domain's owners create, test and delete th
         return {
           name: name,
           description: 'managed by iomete/tests/catalog/private-domain-catalogs.feature',
-          lakehouseDir: builtIn.lakehouseDir.replace(/\/+$/, '') + '/' + name,
+          lakehouseDir: privateCatalogDir(name),
           catalogType: { type: 'iceberg', subtype: 'rest', classification: 'internal' },
           credentials: { accessKey: 'karate-placeholder-access-key', secretKey: 'karate-placeholder-secret-key' }
         };
@@ -58,7 +52,7 @@ Feature: Private domain catalogs, the domain's owners create, test and delete th
     built-in spark_catalog is not the domain's to delete.
 
     * def privateDomain = 'karate-priv-' + runId + '-' + suffix
-    * def ownerUser = 'karate-priv-owner-' + runId
+    * def ownerUser = 'karate-priv-owner-' + runId + '-' + suffix
     * def settingsPath = 'api/v1/domains/' + privateDomain + '/spark/settings'
     * def ownerHeaders = null
 

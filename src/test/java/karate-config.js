@@ -146,6 +146,10 @@ function fn() {
     dmlDb: 'spark_catalog.karate_dml_db_' + runId,
     securityDb: 'spark_catalog.karate_security_db_' + runId,
     securityUser: 'karate-security-user-' + runId,
+    // The admin's access to this run's spark_catalog databases (karate_*<runId>*), so the suite
+    // does not depend on the platform's default policy, which a fresh install narrows to
+    // spark_catalog.default (helpers/security/allow-run-databases-policy.feature).
+    runDatabasesPolicy: 'karate-run-databases-' + runId,
     // The security user's read access to securityDb, so the data-security features do not depend
     // on the platform's default spark_catalog.* policy, which an install may have removed.
     securityPolicy: 'karate-security-allow-' + runId,
@@ -183,7 +187,14 @@ function fn() {
     // via callSingle, shared across features, dropped by cleanup-run. Still keyed by image
     // too — the two e2e legs share one run id and must not share a compute.
     sqlCompute: 'karate-tests-' + computeSuffix + '-' + runId,
-    securityCompute: 'karate-security-' + computeSuffix + '-' + runId
+    securityCompute: 'karate-security-' + computeSuffix + '-' + runId,
+    // The Interactive SQL (Doris) compute the Doris query features share. It runs no Spark
+    // image, so it is not keyed by one.
+    dorisCompute: 'karate-doris-' + runId,
+    // The table the Doris features read, in the maintenance catalog's database (Doris cannot read spark_catalog).
+    dorisTable: 'karate_doris_employees',
+    // The user the Doris features query as: Doris refuses an IOMETE identity named root or admin.
+    dorisUser: 'karate-doris-user-' + runId
   };
   // Tests that change platform-wide state (a setting, a marketplace app, a registry, the Model
   // Gateway's provider model) run only when this is true. Customers opt in; our CI does.
@@ -206,6 +217,7 @@ function fn() {
 
     imageRef: imageRef,
     sparkImage: sparkImage,
+    sparkTag: sparkTag,
     sparkMajor: sparkMajor,
     computeSuffix: computeSuffix,
     nodeTypeCpu: nodeTypeCpu,
@@ -264,15 +276,24 @@ function fn() {
     return have.number >= want.number;
   };
 
-  // The domain the run works in. From 4.0.2 each run creates its own and the teardown deletes
-  // it; older platforms cannot delete a domain, so they share a fixed one. IOMETE_DOMAIN uses an
-  // existing domain instead, which the teardown never deletes.
+  // The feature flags, read first since they decide which domain the run can use.
+  let flags = null;
+  try {
+    flags = karate.callSingle('classpath:iomete/helpers/settings/feature-flags.feature', { baseUrl: baseUrl }).flags;
+  } catch (e) {
+    throw setupError('could not read the feature flags', e);
+  }
+  // IOMETE_DOMAIN, else a domain per run on 4.0.2+ or a shared `karate` one on older platforms.
+  // With private domains on and dev mode off none can be created, so the run uses `default`.
+  config.adminManagedDomainsAllowed = !(flags.privateDomains == true && flags.devMode != true);
   const givenDomain = karate.properties['iomete.domain'] || java.lang.System.getenv('IOMETE_DOMAIN');
   const imageHash = hashString(computeSuffix).toString(36);
-  config.domainOwnedByRun = !givenDomain && config.platformAtLeast('4.0.2');
+  config.domainOwnedByRun = !givenDomain && config.adminManagedDomainsAllowed && config.platformAtLeast('4.0.2');
   config.domainGiven = !!givenDomain;
   if (givenDomain) {
     config.domain = '' + givenDomain;
+  } else if (!config.adminManagedDomainsAllowed) {
+    config.domain = 'default';
   } else if (config.domainOwnedByRun) {
     // keyed by image too: the image legs of one run share its id, and a deleted domain's id stays reserved
     config.domain = 'karate-' + runId + '-' + imageHash;
@@ -304,7 +325,7 @@ function fn() {
       karate.callSingle('classpath:iomete/helpers/domain/ensure-domain.feature', {
         baseUrl: baseUrl,
         domain: config.domain,
-        mustExist: !!givenDomain
+        mustExist: !!givenDomain || !config.adminManagedDomainsAllowed
       });
     } catch (e) {
       throw setupError('could not set up the test domain "' + config.domain + '"', e);
@@ -312,14 +333,7 @@ function fn() {
   }
 
   // Whether domain access goes through domain bundles. With it off, domain-level permissions are
-  // not enforced, so the scenarios that assert on them skip. Read after the headers: it needs the
-  // admin token, like every setup call below.
-  let flags = null;
-  try {
-    flags = karate.callSingle('classpath:iomete/helpers/settings/feature-flags.feature', { baseUrl: baseUrl }).flags;
-  } catch (e) {
-    throw setupError('could not read the feature flags', e);
-  }
+  // not enforced, so the scenarios that assert on them skip.
   // == not ===: the flag arrives as a Java Boolean through the JS engine, and a missing flag
   // (an older target that doesn't serve it) has to read as off rather than throw.
   config.domainBundleAuth = flags.domainLevelBundleAuthorization == true;
@@ -332,6 +346,9 @@ function fn() {
 
   // Whether the Jupyter container API is on; with it off every call answers 409.
   config.jupyterEnabled = flags.jupyterContainers == true;
+
+  // Whether Interactive SQL (Doris) computes can be created and started; off by default.
+  config.dorisComputesEnabled = flags.dorisComputes == true;
 
   // Whether iom-sql serves the SQL editor's schema browser through the shared Arrow Flight
   // schema server; with it off every schema endpoint answers 409.
@@ -353,6 +370,8 @@ function fn() {
   // answers 405 from nginx), so tests/event-stream skips. Unlike the flags above, a missing flag
   // reads as on: installs before 4.0.0 don't serve it, and the tests ran there before it existed.
   config.eventStreamEnabled = flags.eventStream != false;
+  // Whether the install serves Paimon tables. No flag reports it, so IOMETE_PAIMON says so.
+  config.paimonEnabled = String(karate.properties['iomete.paimon'] || java.lang.System.getenv('IOMETE_PAIMON') || '').trim() == 'true';
   // The install's MCP response cap (its MCP_MAX_BYTES), when an operator lowered it on purpose; null when unset.
   const mcpMaxBytesText = karate.properties['iomete.mcpMaxBytes'] || java.lang.System.getenv('IOMETE_MCP_MAX_BYTES');
   config.mcpMaxBytes = null;
@@ -451,6 +470,16 @@ function fn() {
       line = line.replace(secretJsonField, '$1***');
       return token ? line.split(token).join('***') : line;
     }).join('\n');
+  };
+
+  // A catalog a private domain owns or is granted can't sit in the platform's bucket nor overlap
+  // another catalog's folder, so it gets a folder of its own in the test bucket. Only
+  // private-domain-results-and-shared-catalog.feature writes data there, and drops it again.
+  // Throws only when called, so a run without the bucket fails just the scenarios that need it.
+  config.privateCatalogDir = function (name) {
+    const bucket = (java.lang.System.getenv('IOMETE_STORAGE_BUCKET') || '').trim();
+    if (!bucket) throw new Error('IOMETE_STORAGE_BUCKET is not set: a private domain\'s catalog cannot be stored in the platform\'s own bucket, so set it to a bucket other than the platform\'s');
+    return 's3a://' + bucket + '/karate-' + runId + '/' + name;
   };
 
   // The v1/v2 split in one place: v1 only reaches local-plane computes (by design), so a

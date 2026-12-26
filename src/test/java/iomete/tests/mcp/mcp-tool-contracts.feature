@@ -7,7 +7,8 @@ Feature: MCP server - the tool contract customers' agents are written against
   the deployed server through the gateway, as the suite's admin:
   - tools/list stays backward compatible with setup/data/tools-baseline.json, the way an
     OpenAPI compatibility check guards a REST API (rules in helpers/mcp/breaking-changes.js),
-    and with setup/data/tools-baseline-ai-kit.json where the AI kit is deployed.
+    and with each tool in setup/data/tools-baseline-ai-kit.json whose agent the AI kit offers,
+    or every one of them when the kit gives no usable answer, as the server lists them.
     It lives here, not in the server's tests, so a server change cannot update its own
     baseline in the same pull request.
   - a query runs through run_query and pages through get_query_result, so the platform side
@@ -36,12 +37,21 @@ Feature: MCP server - the tool contract customers' agents are written against
     * def separateServer = !read('classpath:iomete/helpers/mcp/same-endpoint.js')(mcpBaseUrl, baseUrl)
     * if (separateServer) karate.log('MCP calls go to ' + mcpBaseUrl + ', not ' + baseUrl + ', so the AI kit tools are not compared')
     * def aiKit = !separateServer && platformAtLeast('4.2.0') ? karate.callSingle('classpath:iomete/helpers/settings/ai-kit.feature', { baseUrl: baseUrl }) : null
-    * if (aiKit && aiKit.status == 200 && aiKit.enabled && aiKit.service != 'iom-ai-kit') karate.fail('ai-kit/version answered service "' + aiKit.service + '", expected iom-ai-kit')
+    * read('classpath:iomete/helpers/settings/fail-unless-ai-kit.js')(aiKit)
     * def withAiKit = aiKit != null && aiKit.enabled
+    # the server lists an agent's tool only while the kit offers that agent to the caller, and keeps it listed when the kit gives no usable answer
+    * def kitAgents = withAiKit ? karate.call('classpath:iomete/helpers/settings/ai-kit-agents.feature', { baseUrl: baseUrl }) : null
+    * if (kitAgents && kitAgents.status == 404) karate.fail('agents/v1 answered 404 although ai-kit/version answered as iom-ai-kit; the gateway routes both from one chart value')
+    * def malformed = a => a == null || typeof a.id != 'string' || typeof a.enabled != 'boolean' || (!a.enabled && typeof a.reasonCode != 'string')
+    * if (kitAgents && kitAgents.agents && kitAgents.agents.some(malformed)) karate.fail('agents/v1 answered an entry other than a string id, a boolean enabled and, when disabled, a string reasonCode: ' + JSON.stringify(kitAgents.agents))
+    * def agentOfTool = { suggest_table_descriptions: 'table-metadata' }
     * def baseline = read('classpath:iomete/tests/mcp/setup/data/tools-baseline.json')
     * def aiKitBaseline = read('classpath:iomete/tests/mcp/setup/data/tools-baseline-ai-kit.json')
-    * if (withAiKit) karate.log('the AI kit is deployed, comparing its tools too:', aiKitBaseline.map(t => t.name).join(', '))
-    * def diff = compare(withAiKit ? baseline.concat(aiKitBaseline) : baseline, toolsListResponse.result.tools)
+    * def unmapped = aiKitBaseline.filter(t => !agentOfTool[t.name]).map(t => t.name)
+    * if (unmapped.length) karate.fail('no agent named in agentOfTool for: ' + unmapped.join(', '))
+    * def expectedAiKitTools = !withAiKit ? [] : aiKitBaseline.filter(t => !kitAgents.answered || kitAgents.offered.indexOf(agentOfTool[t.name]) >= 0)
+    * if (withAiKit) karate.log('the AI kit is deployed, comparing the tools of the agents it offers:', expectedAiKitTools.map(t => t.name).join(', ') || 'none')
+    * def diff = compare(baseline.concat(expectedAiKitTools), toolsListResponse.result.tools)
     * karate.log('non-breaking tool changes:', diff.notes)
     * match diff.breaking == []
 

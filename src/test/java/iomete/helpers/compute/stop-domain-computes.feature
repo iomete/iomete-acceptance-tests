@@ -33,8 +33,9 @@ Feature: Stop every compute in the suite's domains, the suite teardown.
     # the list has no total, so a full page means some computes may be unseen
     * assert computes.length < 1000
 
-    # Everything in this domain belongs to the suite, so there is no name list to keep in
-    # sync with the setup features that own those names.
+    # the built-in default domain also holds the install's own computes, so there only karate- ones stop
+    * def computes = domain == 'default' ? computes.filter(c => c.name.startsWith('karate-')) : computes
+
     * def stopAll =
       """
       function(computes) {

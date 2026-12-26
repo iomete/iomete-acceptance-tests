@@ -35,6 +35,49 @@ Feature: Delete the fixtures this run owns, the suite's data teardown.
     * karate.forEach(Object.keys(fixtures.adminPersonas).map(k => fixtures.adminPersonas[k]), deletePersona)
     * url baseUrl
 
+    # --- the Doris user: its grant on the domain's bundle first, which deleting a user leaves behind ---
+    * def dropDorisUser =
+      """
+      function() {
+        if (!dorisComputesEnabled) return;
+        var bundles = karate.http(baseUrl + '/api/v1/bundles?scope=OWNED&domain=' + domain).headers(tokenHeaders).get();
+        if (bundles.status == 200 && bundles.body.items && bundles.body.items.length) {
+          try {
+            karate.call('classpath:iomete/helpers/user/revoke-bundle-grant.feature', { bundleId: bundles.body.items[0].bundleId, username: fixtures.dorisUser });
+          } catch (e) {
+            failed.push(fixtures.dorisUser + ' grant: ' + e);
+          }
+        }
+        var r = karate.http(baseUrl + '/api/v1/admin/identity/users/' + fixtures.dorisUser).headers(tokenHeaders).delete();
+        if (r.status < 300) removed.push(fixtures.dorisUser); else if (r.status != 404) failed.push(fixtures.dorisUser + ': ' + r.status);
+      }
+      """
+    * dropDorisUser()
+    * url baseUrl
+
+    # --- the Doris features' table, while its catalog is still there ------------------------
+    # PURGE, or its files stay in the bucket; like the databases below, it needs this run's SQL compute up
+    * def dropDorisTable =
+      """
+      function() {
+        if (!dorisComputesEnabled) return;
+        var listing = karate.http(baseUrl + '/api/v2/domains/' + domain + '/compute').headers(tokenHeaders).get();
+        var items = listing.status == 200 ? (listing.body.items || []) : [];
+        if (!items.find(c => c.driverStatus == 'ACTIVE' && c.name == fixtures.sqlCompute)) return;
+        // a run that never made the maintenance catalog has no table to drop
+        var catalogs = karate.http(baseUrl + '/api/v1/admin/spark/settings/catalogs').headers(tokenHeaders).get();
+        if (catalogs.status != 200 || !(catalogs.body.items || []).find(c => c.name == fixtures.maintenanceCatalog)) return;
+        var table = fixtures.maintenanceCatalog + '.karate_maintenance_db.' + fixtures.dorisTable;
+        try {
+          karate.call('classpath:iomete/helpers/query/run-query-v2.feature', { domain: domain, computeName: fixtures.sqlCompute, statement: 'DROP TABLE IF EXISTS ' + table + ' PURGE' });
+        } catch (e) {
+          failed.push(table + ': ' + e);
+        }
+      }
+      """
+    * dropDorisTable()
+    * url baseUrl
+
     # --- the maintenance catalog ---------------------------------------------------------
     Given url baseUrl
     And path 'api/v1/admin/spark/settings/catalogs', fixtures.maintenanceCatalog
@@ -57,6 +100,12 @@ Feature: Delete the fixtures this run owns, the suite's data teardown.
     # --- the maintenance catalog's access policy -------------------------------------------
     # a no-op when absent, so it is not counted among the removed
     * karate.call('classpath:iomete/helpers/security/delete-policy.feature', { kind: 'access', name: fixtures.maintenancePolicy })
+
+    # --- the run domain's grant on the catalog of Paimon tables ------------------------------
+    # 404 when there is none; deleting the domain would leave it
+    * def revokeGrant = function() { var r = karate.http(baseUrl + '/api/v1/admin/spark/settings/catalogs/iomete/permissions/' + domain).headers(tokenHeaders).delete(); if (r.status >= 300 && r.status != 404) failed.push('grant on catalog iomete: ' + r.status) }
+    * if (domainOwnedByRun) revokeGrant()
+    * url baseUrl
 
     # --- the OIDC integration, if a cancelled run left it -------------------------------------
     # oidc-manual-endpoints deletes it itself; this only catches the afterScenario a cancel skipped.
@@ -118,10 +167,18 @@ Feature: Delete the fixtures this run owns, the suite's data teardown.
           var bare = db.substring(db.lastIndexOf('.') + 1);
           if (existing.indexOf(bare) < 0) continue;
           try {
+            // The crawler's registered copy, if a cancelled run left it: it shares its source's
+            // files, so it goes first and without PURGE.
+            run('DROP TABLE IF EXISTS ' + db + '.karate_crawler_registered_' + runId);
+            // Views a cancelled run left, before the tables: SHOW TABLES lists them too, and
+            // DROP TABLE refuses a view. SHOW VIEWS flattens like SHOW TABLES, and also lists
+            // the session's temporary views, which belong to no database.
+            var views = (run('SHOW VIEWS IN ' + db) || {}).values || [];
+            for (var v = 1; v < views.length; v += 3) if (String(views[v + 1]) == 'false') run('DROP VIEW IF EXISTS ' + db + '.' + views[v]);
             // CASCADE leaves member rows behind on this catalog, so drop the tables first.
             // SHOW TABLES flattens to [namespace, tableName, isTemporary, ...].
             var rows = (run('SHOW TABLES IN ' + db) || {}).values || [];
-            for (var t = 1; t < rows.length; t += 3) run('DROP TABLE IF EXISTS ' + db + '.' + rows[t]);
+            for (var t = 1; t < rows.length; t += 3) run('DROP TABLE IF EXISTS ' + db + '.' + rows[t] + ' PURGE');
             run('DROP DATABASE IF EXISTS ' + db);
             removed.push(db);
           } catch (e) {
@@ -131,6 +188,9 @@ Feature: Delete the fixtures this run owns, the suite's data teardown.
       }
       """
     * dropDatabases()
+    # the admin's allow policy on this run's databases, only once they are dropped: on a fresh
+    # install it is what lets the admin drop them. A no-op when absent.
+    * karate.call('classpath:iomete/helpers/security/delete-policy.feature', { kind: 'access', name: fixtures.runDatabasesPolicy })
 
     # --- this run's computes, AFTER the databases they were needed to drop -----------------
     * def dropComputes =
@@ -150,6 +210,9 @@ Feature: Delete the fixtures this run owns, the suite's data teardown.
       }
       """
     * dropComputes()
+    # the Doris compute is not in the Spark listing above; the helper does nothing when it is absent
+    * def dropDorisCompute = function() { try { karate.call('classpath:iomete/helpers/compute/delete-compute.feature', { name: fixtures.dorisCompute, engine: 'DORIS' }) } catch (e) { failed.push(fixtures.dorisCompute + ': ' + e) } }
+    * if (dorisComputesEnabled) dropDorisCompute()
 
     * eval java.lang.System.out.println('cleanup for run ' + runId + ': removed ' + removed.length + ' fixture(s)' + (removed.length ? ' [' + removed.join(', ') + ']' : ''))
     * eval if (failed.length) java.lang.System.out.println('cleanup could not remove: ' + failed.join('; '))

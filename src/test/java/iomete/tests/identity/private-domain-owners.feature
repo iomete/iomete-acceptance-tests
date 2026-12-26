@@ -31,9 +31,9 @@ Feature: Private domain owners, managed by the owners themselves and never by th
     # per attempt: a deleted domain keeps its id reserved, and a retry runs under the same run id
     * def suffix = java.lang.Long.toString(java.lang.System.currentTimeMillis(), 36)
     * def privateDomain = 'karate-priv-' + runId + '-' + suffix
-    * def ownerUser = 'karate-priv-owner-' + runId
-    * def memberUser = 'karate-priv-member-' + runId
-    * def plainUser = 'karate-priv-plain-' + runId
+    * def ownerUser = 'karate-priv-owner-' + runId + '-' + suffix
+    * def memberUser = 'karate-priv-member-' + runId + '-' + suffix
+    * def plainUser = 'karate-priv-plain-' + runId + '-' + suffix
     * def ownersPath = 'api/v1/domains/' + privateDomain + '/owners'
 
     # teardown: the domain, then the users. Every step runs, and one failure fails the run

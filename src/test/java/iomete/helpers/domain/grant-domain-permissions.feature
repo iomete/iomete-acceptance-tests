@@ -19,7 +19,7 @@ Feature: Make a user a domain member and grant it domain-level permissions.
     And path 'api/v1/admin/domains'
     When method get
     Then status 200
-    * def domainRecord = response.find(d => d.name == domain)
+    * def domainRecord = response.find(d => d.id == domain)
     * match domainRecord == '#notnull'
     * def domainId = domainRecord.id
 

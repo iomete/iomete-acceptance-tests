@@ -42,7 +42,7 @@ Feature: SQL — the V2 schema browser matches a namespace by its exact name, wh
     # DROP DATABASE ... CASCADE leaves the tables behind in this catalog (setup/ddl-db.feature),
     # so the tables go first
     # each drop runs even when an earlier one fails (runQuery throws), and the failures are reported once at the end
-    * def drops = (['DROP TABLE IF EXISTS ' + underscoreFull + '.t', 'DROP DATABASE IF EXISTS ' + underscoreFull, 'DROP TABLE IF EXISTS ' + lookalikeFull + '.t', 'DROP TABLE IF EXISTS ' + lookalikeFull + '.only_here', 'DROP DATABASE IF EXISTS ' + lookalikeFull])
+    * def drops = (['DROP TABLE IF EXISTS ' + underscoreFull + '.t PURGE', 'DROP DATABASE IF EXISTS ' + underscoreFull, 'DROP TABLE IF EXISTS ' + lookalikeFull + '.t PURGE', 'DROP TABLE IF EXISTS ' + lookalikeFull + '.only_here PURGE', 'DROP DATABASE IF EXISTS ' + lookalikeFull])
     * def dropAll =
       """
       function() {
@@ -57,10 +57,10 @@ Feature: SQL — the V2 schema browser matches a namespace by its exact name, wh
 
     # ===== Setup =====
     # a cancelled run never reached afterScenario: start from clean databases
-    * runQuery('DROP TABLE IF EXISTS ' + underscoreFull + '.t')
+    * runQuery('DROP TABLE IF EXISTS ' + underscoreFull + '.t PURGE')
     * runQuery('DROP DATABASE IF EXISTS ' + underscoreFull)
-    * runQuery('DROP TABLE IF EXISTS ' + lookalikeFull + '.t')
-    * runQuery('DROP TABLE IF EXISTS ' + lookalikeFull + '.only_here')
+    * runQuery('DROP TABLE IF EXISTS ' + lookalikeFull + '.t PURGE')
+    * runQuery('DROP TABLE IF EXISTS ' + lookalikeFull + '.only_here PURGE')
     * runQuery('DROP DATABASE IF EXISTS ' + lookalikeFull)
     * runQuery('CREATE DATABASE ' + underscoreFull)
     * runQuery('CREATE DATABASE ' + lookalikeFull)

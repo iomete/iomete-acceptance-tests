@@ -12,6 +12,8 @@ Feature: Compute for the security tests — invoked once per run via karate.call
   Scenario: get or create the security test compute
     # the domain and its namespace must exist before a compute can be created
     * karate.callSingle('classpath:iomete/helpers/domain/ensure-domain.feature', { domain: domain })
+    # before the compute starts, so it loads the admin's access to this run's databases
+    * karate.callSingle('classpath:iomete/helpers/security/allow-run-databases-policy.feature')
 
     # run-owned (named in karate-config.js under fixtures, dropped by cleanup-run) and keyed
     # by image too, so the two e2e legs of one run get their own (see sql-compute)

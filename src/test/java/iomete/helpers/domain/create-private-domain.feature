@@ -7,9 +7,13 @@ Feature: Create a private domain owned by a fresh user, and sign the owner in.
   Creating a private domain needs the `privateDomains` rollout flag on; callers make sure of it
   with enable-private-domains.feature first, since an abort here only ends the helper. The caller
   deletes the domain and the owner afterwards; cleanup-run-domain sweeps what a cancelled run left.
+  Name the owner (and any other user of the scenario) after the domain's own suffix, never just the
+  run id: each service caches a user's domain list by username for a few seconds per replica, and
+  nothing clears it when the user is deleted. A user created again under a name the previous
+  scenario used inherits that scenario's list on some replicas and is refused its new domain.
   Call it with:
     karate.call('classpath:iomete/helpers/domain/create-private-domain.feature',
-                { domainId: 'karate-priv-<run id>-...', owner: 'karate-priv-owner-<run id>' })
+                { domainId: 'karate-priv-<run id>-<suffix>', owner: 'karate-priv-owner-<run id>-<suffix>' })
   Returns:
     owner         the owner's username, lowercased as the platform stores it
     ownerHeaders  request headers that act as the owner

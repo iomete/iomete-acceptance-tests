@@ -49,7 +49,7 @@ class ApiTest {
     static final long EVENT_TIMEOUT_MINUTES = 30;
 
     // The lanes a test feature names in its @lock tag; see "Running" in AGENTS.md.
-    private static final Set<String> LANES = Set.of("spark", "job", "job2", "stream", "sql", "security", "maintenance", "api");
+    private static final Set<String> LANES = Set.of("spark", "job", "job2", "stream", "sql", "security", "maintenance", "doris", "namespace", "api");
 
     static final String TESTS = "classpath:iomete/tests";
 

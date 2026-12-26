@@ -11,8 +11,8 @@ Feature: Spark jobs V2, a job the console's way, run, observed, retried and kill
   while a SparkPi run can finish between two polls. Validation, conflicts and permissions are
   iom-cluster's own logic and stay in its tests.
 
-  Logs are downloaded per pod, as the console does: the run-level download is not supported on
-  Splunk and Elasticsearch log stores, while the per-pod one works on every log store.
+  Logs are downloaded per pod, as the console does; the run-level download is checked in
+  spark-job-run-log-limits.feature.
 
   Background:
     * url baseUrl

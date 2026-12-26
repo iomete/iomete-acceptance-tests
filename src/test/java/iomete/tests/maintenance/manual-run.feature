@@ -52,7 +52,7 @@ Feature: Maintenance, the runs that were asked for actually run
         var step = function(fn) {
           try { fn(); } catch (e) { if (!error) error = e; }
         };
-        step(function() { runQuery('DROP TABLE IF EXISTS ' + qualified); });
+        step(function() { runQuery('DROP TABLE IF EXISTS ' + qualified + ' PURGE'); });
         step(function() { karate.call('classpath:iomete/helpers/security/delete-policy.feature', { kind: 'access', name: stagingPolicy }); });
         step(function() { karate.call('classpath:iomete/helpers/user/revoke-bundle-grants.feature', { username: serviceAccount, computeName: computeName, domainRoot: true }); });
         step(function() { karate.call('classpath:iomete/helpers/user/delete-user.feature', { username: serviceAccount }); });

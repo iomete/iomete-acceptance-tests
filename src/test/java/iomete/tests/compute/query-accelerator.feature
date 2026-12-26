@@ -28,7 +28,7 @@ Feature: Query accelerator (Apache Comet) — an enabled compute actually routes
       function() {
         var error = null;
         try {
-          runQuery('DROP TABLE IF EXISTS ' + probeTable);
+          runQuery('DROP TABLE IF EXISTS ' + probeTable + ' PURGE');
         } catch (e) {
           error = e;
         }

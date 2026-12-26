@@ -11,15 +11,20 @@ Feature: Admin-managed domain, admins work in it as before private domains
     * def adminHeaders = { 'X-API-Token': '#(token)', Authorization: '#("Bearer " + token)' }
     * if (!platformAtLeast('4.1.0')) karate.log('platform ' + platformVersion + ' predates the 4.1.0 domain membership rules, skipping')
     * if (!platformAtLeast('4.1.0')) karate.abort()
+    * if (!adminManagedDomainsAllowed) karate.log('private domains are on without dev mode, so no admin-managed domain can be created, skipping')
+    * if (!adminManagedDomainsAllowed) karate.abort()
 
     * def personas = karate.callSingle('classpath:iomete/helpers/user/admin-personas.feature').personas
     * def only = function(names) { return personas.filter(p => names.indexOf(p.name) >= 0) }
     # per attempt: a deleted domain keeps its id reserved, and a retry runs under the same run id
     * def suffix = java.lang.Long.toString(java.lang.System.currentTimeMillis(), 36)
     * def managedDomain = 'karate-am-' + runId + '-' + suffix
-    * def memberUser = 'karate-am-member-' + runId
-    * def plainUser = 'karate-am-plain-' + runId
-    * def groupName = 'karate-am-group-' + runId
+    # users carry the suffix too: a user re-created under the previous scenario's name keeps that
+    # scenario's cached domain list for a few seconds on some replicas
+    * def memberUser = 'karate-am-member-' + runId + '-' + suffix
+    * def idpUser = 'karate-am-idp-' + runId + '-' + suffix
+    * def plainUser = 'karate-am-plain-' + runId + '-' + suffix
+    * def groupName = 'karate-am-group-' + runId + '-' + suffix
     * def made = { catalog: null }
 
     # teardown: the secrets the admins saved, the domain, the catalog, the group and the users.
@@ -43,7 +48,7 @@ Feature: Admin-managed domain, admins work in it as before private domains
         });
         if (made.catalog) remove('catalog ' + made.catalog, 'api/v1/admin/spark/settings/catalogs/' + made.catalog);
         remove('group ' + groupName, 'api/v1/admin/identity/groups/' + groupName);
-        [memberUser, plainUser].forEach(function(u) {
+        [memberUser, idpUser, plainUser].forEach(function(u) {
           step('user ' + u, function() { karate.call('classpath:iomete/helpers/user/delete-user.feature', { username: u }); });
         });
         if (errors.length > 0) karate.fail('teardown left state behind: ' + errors.join('; '));
@@ -108,28 +113,35 @@ Feature: Admin-managed domain, admins work in it as before private domains
     * call read('classpath:iomete/helpers/domain/check-domain-access.feature') { domainId: '#(managedDomain)', side: 'managed', personas: '#(asked)', calls: '#(calls)' }
 
   Scenario: admins still reset the password and sync the email of an admin-managed domain's member
-    The super admin and an IAM manager reset the member's password and replace their email
-    through SCIM; the email reads back changed. The Read-Only Admin may not.
+    The super admin and an IAM manager reset the member's password and replace an email through
+    SCIM, which changes only the email of users it created, so of a second member made through
+    SCIM. The email reads back changed. The Read-Only Admin may not.
+
+    * def idp = call read('classpath:iomete/helpers/user/create-scim-user.feature') { username: '#(idpUser)' }
+    Given path 'api/v1/domains', managedDomain, 'members'
+    And request [ { type: 'USER', value: '#(idp.username)' } ]
+    When method post
+    Then status 204
 
     * def username = member.username
     * def needsIam = { status: 403, errorCode: 'FORBIDDEN' }
     * def password = 'Karate-' + java.util.UUID.randomUUID() + '!1'
-    * def newEmail = 'karate-am-synced-' + runId + '@iomete.test'
-    * def scimUser = ({ schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'], userName: username, name: { givenName: username, familyName: 'test-user' }, emails: [ { value: newEmail, primary: true } ] })
+    * def newEmail = 'karate-am-synced-' + runId + '-' + suffix + '@iomete.test'
+    * def scimUser = ({ schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'], userName: idp.username, name: { givenName: idp.username, familyName: 'test-user' }, emails: [ { value: newEmail, primary: true } ] })
     * def calls =
       """
       ([
         { name: 'reset password', method: 'patch', path: 'api/v1/admin/identity/users/' + username + '/reset-password',
           body: { newPassword: password, confirmPassword: password, temporary: false },
           managed: { SUPER_ADMIN: 204, IAM_MANAGER: 204, '*': needsIam } },
-        { name: 'SCIM replace', method: 'put', path: 'api/v1/admin/identity/scim/v2/Users/' + username,
+        { name: 'SCIM replace', method: 'put', path: 'api/v1/admin/identity/scim/v2/Users/' + idp.username,
           body: scimUser, headers: { 'Content-Type': 'application/scim+json' }, managed: { SUPER_ADMIN: 200, IAM_MANAGER: 200 } }
       ])
       """
     * def asked = only(['SUPER_ADMIN', 'IAM_MANAGER', 'READ_ONLY_ADMIN'])
     * call read('classpath:iomete/helpers/domain/check-domain-access.feature') { domainId: '#(managedDomain)', side: 'managed', personas: '#(asked)', calls: '#(calls)' }
 
-    Given path 'api/v1/admin/identity/users', username
+    Given path 'api/v1/admin/identity/users', idp.username
     When method get
     Then status 200
     And match response.item.email == newEmail

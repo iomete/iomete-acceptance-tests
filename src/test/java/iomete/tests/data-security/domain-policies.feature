@@ -21,17 +21,10 @@ Feature: Private domain data security policies, the domain's owners manage them
     * if (!privateDomainsFlag.enabled && privateDomainsFlag.flagKnown && java.lang.System.getenv('IOMETE_PRIVATE_DOMAINS_SET_FLAG') == 'true') karate.fail('IOMETE_PRIVATE_DOMAINS_SET_FLAG is true, but private domains are still off: turn on features.privateDomains.enabled in the install values (the rollout flag on older builds)')
     * if (!privateDomainsFlag.enabled) { karate.log('private domains cannot be created on this target: skipping'); karate.abort() }
 
-    # storage differs per environment, so the location is derived from the built-in catalog
-    Given path 'api/v1/admin/spark/settings/catalogs'
-    When method get
-    Then status 200
-    * def builtIn = response.items.find(c => c.name == 'spark_catalog')
-    * match builtIn == '#notnull'
-
     # per attempt: a deleted domain keeps its id reserved, and a retry runs under the same run id
     * def suffix = java.lang.Long.toString(java.lang.System.currentTimeMillis(), 36)
     * def privateDomain = 'karate-priv-' + runId + '-' + suffix
-    * def ownerUser = 'karate-priv-owner-' + runId
+    * def ownerUser = 'karate-priv-owner-' + runId + '-' + suffix
     * def catalogName = 'karate_dsp_' + runId + '_' + suffix
     * def policyName = 'karate-dsp-' + runId + '-' + suffix
     * def settingsPath = 'api/v1/domains/' + privateDomain + '/spark/settings'
@@ -62,7 +55,7 @@ Feature: Private domain data security policies, the domain's owners manage them
     * configure headers = ownerHeaders
 
     # a policy can only name catalogs the domain owns. Placeholder keys: saving a catalog never contacts storage
-    * def lakehouseDir = builtIn.lakehouseDir.replace(/\/+$/, '') + '/' + catalogName
+    * def lakehouseDir = privateCatalogDir(catalogName)
     Given path settingsPath, 'catalogs'
     And request
       """

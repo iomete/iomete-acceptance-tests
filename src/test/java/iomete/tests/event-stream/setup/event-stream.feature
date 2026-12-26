@@ -10,6 +10,8 @@ Feature: Shared event stream for the Event Stream tests — invoked via karate.c
     * def streamName = eventStream
     * def streamsPath = 'api/v1/domains/' + domain + '/event-streams'
     * def placement = karate.call('classpath:iomete/helpers/event-stream/stream-placement.feature')
+    # before the create, since the stream gets the domain's catalogs as it is deployed
+    * karate.callSingle('classpath:iomete/tests/event-stream/setup/paimon-catalog.feature', { domain: domain })
 
     # 409 means this run already built it (a retry, or a make test-one repeat under the same id).
     Given url baseUrl

@@ -15,7 +15,7 @@ Feature: Check the environment is usable before the suite spends twenty minutes 
     When method get
     Then status 200
     # a given domain must already exist; the check reads it rather than creating it
-    * if (checkOnly && domainGiven && !response.find(d => d.name == domain)) karate.fail('domain ' + domain + ' (IOMETE_DOMAIN) does not exist')
+    * if (checkOnly && domainGiven && !response.find(d => d.id == domain)) karate.fail('domain ' + domain + ' (IOMETE_DOMAIN) does not exist')
 
     # a real run also needs its domain to have a namespace
     * def namespaces = checkOnly ? null : karate.http(baseUrl + '/api/v1/domains/' + domain + '/namespaces').headers({ 'X-API-Token': token, Authorization: 'Bearer ' + token }).get()

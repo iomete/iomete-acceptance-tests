@@ -23,7 +23,7 @@ Feature: Revoke the bundle grants a user was given, before the user is deleted.
     And path 'api/v1/admin/domains'
     When method get
     Then status 200
-    * def domainRecord = response.find(d => d.name == domain)
+    * def domainRecord = response.find(d => d.id == domain)
     * if (domainRoot && domainRecord && domainRecord.bundle) bundleIds.push(domainRecord.bundle.bundleId)
 
     * def revoke =

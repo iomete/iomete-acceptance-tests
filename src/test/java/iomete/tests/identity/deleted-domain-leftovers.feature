@@ -21,7 +21,9 @@ Feature: Deleted domain, a private one stays hidden from admins, and no domain i
     # per attempt: a deleted domain keeps its id reserved, and a retry runs under the same run id
     * def suffix = java.lang.Long.toString(java.lang.System.currentTimeMillis(), 36)
     * def secretKey = 'karate-leftover-' + runId
-    * def reused = { status: 400, errorCode: 'BAD_INPUT', errorMessage: 'Domain id already exists.' }
+    # from 4.2.0 the refusal says the id was a deleted domain's
+    * def reusedMessage = platformAtLeast('4.2.0') ? "This domain id belonged to a deleted domain and can't be used again. Choose a different id." : 'Domain id already exists.'
+    * def reused = { status: 400, errorCode: 'BAD_INPUT', errorMessage: '#(reusedMessage)' }
     * def gone = function(d) { return { status: 400, errorCode: 'BAD_INPUT', errorMessage: 'Domain ' + d + ' could not be found.' } }
     Given path 'api/v1/user'
     When method get
@@ -39,7 +41,7 @@ Feature: Deleted domain, a private one stays hidden from admins, and no domain i
     * if (!privateDomainsFlag.enabled) karate.abort()
 
     * def privateDomain = 'karate-priv-' + runId + '-' + suffix
-    * def ownerUser = 'karate-priv-owner-' + runId
+    * def ownerUser = 'karate-priv-owner-' + runId + '-' + suffix
     * def catalogName = 'karate_priv_' + runId + '_' + suffix
     # the domain, if the scenario fails before deleting it, then the owner
     * configure afterScenario =
@@ -57,11 +59,7 @@ Feature: Deleted domain, a private one stays hidden from admins, and no domain i
       }
       """
 
-    Given path 'api/v1/admin/spark/settings/catalogs'
-    When method get
-    Then status 200
-    * def builtIn = response.items.find(c => c.name == 'spark_catalog')
-    * def catalogDir = builtIn.lakehouseDir.replace(/\/+$/, '') + '/' + catalogName
+    * def catalogDir = privateCatalogDir(catalogName)
 
     * def priv = call read('classpath:iomete/helpers/domain/create-private-domain.feature') { domainId: '#(privateDomain)', owner: '#(ownerUser)' }
     * configure headers = priv.ownerHeaders
@@ -117,6 +115,8 @@ Feature: Deleted domain, a private one stays hidden from admins, and no domain i
     An admin saves a secret and deletes the domain. The admin still lists the domain's secret,
     as before private domains, and neither API version creates a domain with its id.
 
+    * if (!adminManagedDomainsAllowed) karate.log('private domains are on without dev mode, so no admin-managed domain can be created, skipping')
+    * if (!adminManagedDomainsAllowed) karate.abort()
     * def managedDomain = 'karate-am-' + runId + '-' + suffix
     * def secretPath = 'api/v2/domains/' + managedDomain + '/secrets/' + secretKey
     * configure afterScenario =

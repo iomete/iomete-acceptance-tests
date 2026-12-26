@@ -29,10 +29,11 @@ Feature: Private domain, no admin gets in
     # per attempt: a deleted domain keeps its id reserved, and a retry runs under the same run id
     * def suffix = java.lang.Long.toString(java.lang.System.currentTimeMillis(), 36)
     * def privateDomain = 'karate-priv-' + runId + '-' + suffix
-    * def ownerUser = 'karate-priv-owner-' + runId
-    * def memberUser = 'karate-priv-member-' + runId
-    * def plainUser = 'karate-priv-plain-' + runId
-    * def groupName = 'karate-priv-group-' + runId
+    * def ownerUser = 'karate-priv-owner-' + runId + '-' + suffix
+    * def memberUser = 'karate-priv-member-' + runId + '-' + suffix
+    * def idpUser = 'karate-priv-idp-' + runId + '-' + suffix
+    * def plainUser = 'karate-priv-plain-' + runId + '-' + suffix
+    * def groupName = 'karate-priv-group-' + runId + '-' + suffix
     * def made = { dmMember: false }
 
     # teardown: the domain's catalogs as its owner, then the domain and the users
@@ -118,19 +119,28 @@ Feature: Private domain, no admin gets in
 
   Scenario: no admin can take over the account of a private domain's member
     Resetting a member's password and changing their email through SCIM are refused, so an admin
-    cannot sign in as them. SCIM answers in its own error shape. The email reads back unchanged.
-    Asked as the super admin and an IAM manager, who may do both elsewhere.
+    cannot sign in as them. SCIM changes only the emails of users it created, so it is asked about a
+    member made through SCIM, and answers in its own error shape. The email reads back unchanged.
+    Asked as the super admin and an IAM manager.
+
+    * def idp = call read('classpath:iomete/helpers/user/create-scim-user.feature') { username: '#(idpUser)' }
+    * configure headers = ownerHeaders
+    Given path 'api/v1/domains', privateDomain, 'members'
+    And request [ { type: 'USER', value: '#(idp.username)' } ]
+    When method post
+    Then status 204
+    * configure headers = adminHeaders
 
     * def username = member.username
-    * def message = 'User ' + username + ' belongs to a private domain, so an admin cannot change how they sign in'
-    * def refused = ({ status: 403, errorCode: 'ACCESS_DENIED', message: message })
+    * def denial = function(u) { return 'User ' + u + ' belongs to a private domain, so an admin cannot change how they sign in' }
+    * def refused = ({ status: 403, errorCode: 'ACCESS_DENIED', message: denial(username) })
     * def isScimError = function(b) { return b.status == '403' && b.schemas[0] == 'urn:ietf:params:scim:api:messages:2.0:Error' }
-    * def scimRefused = ({ status: 403, message: message, check: isScimError })
+    * def scimRefused = ({ status: 403, message: denial(idp.username), check: isScimError })
     * def needsIam = { status: 403, errorCode: 'FORBIDDEN' }
     * def scimHeaders = { 'Content-Type': 'application/scim+json' }
     * def password = 'Karate-' + java.util.UUID.randomUUID() + '!1'
-    * def newEmail = 'karate-taken-' + runId + '@iomete.test'
-    * def scimUser = ({ schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'], userName: username, name: { givenName: username, familyName: 'test-user' }, emails: [ { value: newEmail, primary: true } ] })
+    * def newEmail = 'karate-taken-' + runId + '-' + suffix + '@iomete.test'
+    * def scimUser = ({ schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'], userName: idp.username, name: { givenName: idp.username, familyName: 'test-user' }, emails: [ { value: newEmail, primary: true } ] })
     * def scimPatch = ({ schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'], Operations: [ { op: 'replace', path: 'emails', value: [ { value: newEmail, primary: true } ] } ] })
     * def calls =
       """
@@ -138,19 +148,19 @@ Feature: Private domain, no admin gets in
         { name: 'reset password', method: 'patch', path: 'api/v1/admin/identity/users/' + username + '/reset-password',
           body: { newPassword: password, confirmPassword: password, temporary: false },
           private: { SUPER_ADMIN: refused, IAM_MANAGER: refused, '*': needsIam } },
-        { name: 'SCIM replace', method: 'put', path: 'api/v1/admin/identity/scim/v2/Users/' + username,
+        { name: 'SCIM replace', method: 'put', path: 'api/v1/admin/identity/scim/v2/Users/' + idp.username,
           body: scimUser, headers: scimHeaders, private: { SUPER_ADMIN: scimRefused, IAM_MANAGER: scimRefused } },
-        { name: 'SCIM patch', method: 'patch', path: 'api/v1/admin/identity/scim/v2/Users/' + username,
+        { name: 'SCIM patch', method: 'patch', path: 'api/v1/admin/identity/scim/v2/Users/' + idp.username,
           body: scimPatch, headers: scimHeaders, private: { SUPER_ADMIN: scimRefused, IAM_MANAGER: scimRefused } }
       ])
       """
     * def asked = only(['SUPER_ADMIN', 'IAM_MANAGER', 'READ_ONLY_ADMIN'])
     * call read('classpath:iomete/helpers/domain/check-domain-access.feature') { domainId: '#(privateDomain)', side: 'private', personas: '#(asked)', calls: '#(calls)' }
 
-    Given path 'api/v1/admin/identity/users', username
+    Given path 'api/v1/admin/identity/users', idp.username
     When method get
     Then status 200
-    And match response.item.email == member.user.email
+    And match response.item.email == idp.user.email
 
   Scenario: a private domain's catalog is missing from the admin's schema browser and table maintenance
     The owner creates a catalog. Schema browsing through iom-cluster and iom-sql, and table
@@ -158,12 +168,8 @@ Feature: Private domain, no admin gets in
     catalog manager and the Read-Only Admin. Placeholder keys are enough: neither check reaches
     storage.
 
-    Given path 'api/v1/admin/spark/settings/catalogs'
-    When method get
-    Then status 200
-    * def builtIn = response.items.find(c => c.name == 'spark_catalog')
     * def catalogName = 'karate_priv_' + runId + '_' + suffix
-    * def catalogDir = builtIn.lakehouseDir.replace(/\/+$/, '') + '/' + catalogName
+    * def catalogDir = privateCatalogDir(catalogName)
     * configure headers = ownerHeaders
     Given path 'api/v1/domains', privateDomain, 'spark/settings/catalogs'
     And request { name: '#(catalogName)', lakehouseDir: '#(catalogDir)', catalogType: { type: 'iceberg', subtype: 'rest', classification: 'internal' }, credentials: { accessKey: 'karate-placeholder-access-key', secretKey: 'karate-placeholder-secret-key' } }

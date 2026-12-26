@@ -44,7 +44,7 @@ Feature: Data security — a table Ranger hides from a user stays out of the tab
         var errors = [];
         var steps = [
           function(){ karate.call('classpath:iomete/helpers/security/delete-policy.feature', { kind: 'access', name: policyName }) },
-          function(){ runQuery('DROP TABLE IF EXISTS ' + hiddenFull + '.' + hiddenTable) },
+          function(){ runQuery('DROP TABLE IF EXISTS ' + hiddenFull + '.' + hiddenTable + ' PURGE') },
           function(){ runQuery('DROP DATABASE IF EXISTS ' + hiddenFull) }
         ];
         for (var i = 0; i < steps.length; i++) {

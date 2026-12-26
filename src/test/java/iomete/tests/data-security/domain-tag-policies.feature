@@ -26,17 +26,10 @@ Feature: Private domain tag policies, the domain's owners tag its columns and ma
     leaves the column out. Both policies name the run's tag, and neither shows in the admin's tag
     policy lists. Tags are platform-wide, so the admin creates the tag and deletes it afterwards.
 
-    # storage differs per environment, so the location is derived from the built-in catalog
-    Given path 'api/v1/admin/spark/settings/catalogs'
-    When method get
-    Then status 200
-    * def builtIn = response.items.find(c => c.name == 'spark_catalog')
-    * match builtIn == '#notnull'
-
     # per attempt: a deleted domain keeps its id reserved, and a retry runs under the same run id
     * def suffix = java.lang.Long.toString(java.lang.System.currentTimeMillis(), 36)
     * def privateDomain = 'karate-priv-' + runId + '-' + suffix
-    * def ownerUser = 'karate-priv-owner-' + runId
+    * def ownerUser = 'karate-priv-owner-' + runId + '-' + suffix
     * def catalogName = 'karate_dtp_' + runId + '_' + suffix
     * def tagName = 'karate-dtp-pii-' + runId + '-' + suffix
     * def maskName = 'karate-dtp-mask-' + runId + '-' + suffix
@@ -87,7 +80,7 @@ Feature: Private domain tag policies, the domain's owners tag its columns and ma
     * configure headers = ownerHeaders
 
     # a domain can only tag and write policies for catalogs it owns. Placeholder keys: saving a catalog never contacts storage
-    * def lakehouseDir = builtIn.lakehouseDir.replace(/\/+$/, '') + '/' + catalogName
+    * def lakehouseDir = privateCatalogDir(catalogName)
     Given path settingsPath, 'catalogs'
     And request
       """

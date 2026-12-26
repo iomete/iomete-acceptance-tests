@@ -25,8 +25,10 @@ Feature: Stop every streaming job in the suite's domains, so earlier runs' lefto
     # a target without the streaming API has no streaming jobs to stop
     * if (responseStatus == 404) { java.lang.System.out.println('no streaming jobs API in domain ' + domain + ', nothing to stop'); karate.abort() }
     Then status 200
-    * def jobs = response.items
-    * def total = response.total
+    # one page is plenty for a test domain; fail if some were left unlisted
+    * match response.total == response.items.length
+    # the built-in default domain also holds the install's own jobs, so there only karate- ones stop
+    * def jobs = domain == 'default' ? response.items.filter(j => j.name.startsWith('karate-')) : response.items
 
     * def stopAll =
       """
@@ -48,8 +50,6 @@ Feature: Stop every streaming job in the suite's domains, so earlier runs' lefto
     * eval java.lang.System.out.println('stopped the streaming jobs in domain ' + domain + ' (' + jobs.length + ' listed): ' + jobs.map(j => j.name).join(', '))
 
     * match failed == []
-    # one page is plenty for a test domain; fail if some were left unstopped
-    * match total == jobs.length
 
     Examples:
       | karate.setup().domains |
